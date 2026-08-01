@@ -1,0 +1,1224 @@
+<!-- Version 3.0 -->
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>發布新文章 | 數學無法黨</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Antique+B1&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0" />
+    <link rel="icon" href="/static/favicon.ico">
+    <style>
+        /* --- 步驟切換動畫 --- */
+        .step-section {
+            display: none;
+            animation: fadeInStep 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+        .step-section.active {
+            display: block;
+        }
+        @keyframes fadeInStep {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* --- 步驟指示器 --- */
+        .step-indicator {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1rem;
+            border-radius: 0.75rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            color: var(--Text-Muted);
+        }
+        .step-indicator:hover {
+            background: var(--Nav-Bg);
+        }
+        .step-indicator.active {
+            background: rgba(58, 124, 165, 0.15);
+            color: var(--Primary);
+            font-weight: 600;
+        }
+        .step-indicator .step-number {
+            width: 2rem;
+            height: 2rem;
+            border-radius: 50%;
+            border: 1.5px solid var(--Input-Border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.875rem;
+            flex-shrink: 0;
+            transition: all 0.3s ease;
+        }
+        .step-indicator.active .step-number {
+            background: var(--Primary);
+            border-color: var(--Primary);
+            color: white;
+        }
+
+        /* --- 手機版水平步驟指示器 --- */
+        .mobile-stepper {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            background: var(--Card-Bg);
+            border: 1px solid var(--Card-Border);
+            border-radius: 1rem;
+            margin-bottom: 1rem;
+        }
+        .mobile-step-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.25rem;
+            color: var(--Text-Muted);
+            font-size: 0.75rem;
+        }
+        .mobile-step-item.active {
+            color: var(--Primary);
+        }
+        .mobile-step-item .step-dot {
+            width: 1.5rem;
+            height: 1.5rem;
+            border-radius: 50%;
+            border: 1.5px solid var(--Input-Border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.75rem;
+        }
+        .mobile-step-item.active .step-dot {
+            background: var(--Primary);
+            border-color: var(--Primary);
+            color: white;
+        }
+        .mobile-step-line {
+            flex-grow: 1;
+            height: 2px;
+            background: var(--Skeleton-Bg);
+            margin: 0 0.25rem;
+            margin-bottom: 1rem;
+        }
+
+        /* --- 編輯器相關 --- */
+        .editor-container {
+            min-height: 400px;
+            outline: none;
+            padding: 2rem;
+            background: var(--Card-Bg);
+            color: var(--Text);
+            transition: all 0.3s ease;
+            border-radius: 0 0 24px 24px;
+        }
+
+        .editor-toolbar {
+            background: var(--Nav-Bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--Nav-Border);
+            position: sticky;
+            top: 3.5rem;
+            z-index: 40;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            transition: all 0.3s ease;
+        }
+
+        @media (min-width: 768px) {
+            .editor-toolbar {
+                top: 5.5rem;
+            }
+        }
+
+        .tag-pill {
+            cursor: pointer;
+            transition: all 0.2s ease;
+            user-select: none;
+            border: 1.5px solid var(--Input-Border);
+            color: var(--Text-Muted);
+            background: var(--Card-Bg);
+            padding: 0.4rem 1rem;
+            border-radius: 999px;
+            font-size: 0.875rem;
+            font-weight: 500;
+        }
+
+        .tag-pill:hover {
+            border-color: #3A7CA5;
+            color: #3A7CA5;
+            background: var(--Nav-Bg);
+        }
+
+        .tag-pill.active {
+            background-color: #3A7CA5;
+            color: white;
+            border-color: #3A7CA5;
+            box-shadow: 0 4px 6px -1px rgba(58, 124, 165, 0.2);
+        }
+
+        .spinner {
+            width: 1.25rem;
+            height: 1.25rem;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .loading-btn {
+            pointer-events: none;
+            opacity: 0.7;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        /* 表單樣式覆寫 */
+        .form-input-custom {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 1px solid var(--Input-Border);
+            border-radius: 12px;
+            background: var(--Card-Bg);
+            color: var(--Text);
+            outline: none;
+            transition: all 0.2s ease;
+        }
+        .form-input-custom:focus {
+            border-color: var(--Primary);
+            box-shadow: 0 0 0 3px rgba(58, 124, 165, 0.1);
+        }
+
+        .step-title {
+            font-size: 1.75rem;
+            font-weight: 800;
+            color: var(--Primary);
+            margin-bottom: 0.5rem;
+        }
+        .step-desc {
+            color: var(--Text-Muted);
+            margin-bottom: 1.5rem;
+            line-height: 1.6;
+        }
+
+        @media (min-width: 768px) {
+            .mobile-stepper { display: none; }
+        }
+        @media (max-width: 767px) {
+            .desktop-sidebar { display: none; }
+        }
+    </style>
+</head>
+
+<body class="bg-main">
+    <!-- 手機版置頂 Header -->
+    <header
+        class="fixed top-0 left-0 w-full h-14 bg-[var(--Nav-Bg)] backdrop-blur-md border-b border-[var(--Nav-Border)] z-[101] flex items-center justify-between px-4 md:hidden">
+        <button onclick="window.history.back()" class="text-[var(--Text-Muted)] font-medium text-base">取消</button>
+        <span class="font-bold text-lg text-main">新文章</span>
+        <button id="mobile-publish-btn" onclick="submit_article()" class="text-[var(--Primary)] font-bold text-base flex items-center gap-1">發布</button>
+    </header>
+
+    <!-- 導航欄 (Desktop: Flex, Mobile: Hidden) -->
+    <nav id="navbar" class="fixed z-[100] w-full hidden md:flex items-center justify-center"></nav>
+    <script src="/static/nav.js"></script>
+    <script src="/static/login.js"></script>
+    <script src="https://unpkg.com/turndown/dist/turndown.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script>
+        // 初始化 Turndown (HTML -> MD)
+        const turndownService = new TurndownService({
+            headingStyle: 'atx',
+            bulletListMarker: '-',
+            codeBlockStyle: 'fenced'
+        });
+
+        // 自訂 Turndown 處理 YouTube iframe
+        turndownService.addRule('youtube', {
+            filter: function (node) {
+                return (
+                    node.nodeName === 'DIV' &&
+                    node.classList.contains('video-container')
+                );
+            },
+            replacement: function (content, node) {
+                const iframe = node.querySelector('iframe');
+                if (iframe) {
+                    const src = iframe.getAttribute('src');
+                    const videoIdMatch = src.match(/\/embed\/([^/?]+)/);
+                    if (videoIdMatch) {
+                        return `\n@[youtube](${videoIdMatch[1]})\n`;
+                    }
+                }
+                return content;
+            }
+        });
+
+        // 自訂 Marked 處理 YouTube 語法 (MD -> HTML)
+        const renderer = new marked.Renderer();
+        const originalTextRenderer = renderer.text.bind(renderer);
+
+        // 簡單的替換邏輯，因為 marked 預設不支援自訂標籤
+        const markedOptions = {
+            renderer: renderer,
+            breaks: true,
+            gfm: true
+        };
+
+        function mdToHtml(md) {
+            // 處理自訂的 @[youtube](id) 語法
+            let html = md.replace(/@\[youtube\]\(([^)]+)\)/g, (match, videoId) => {
+                return `
+                    <div class="video-container" contenteditable="false">
+                        <iframe width="560" height="315" 
+                            src="https://www.youtube-nocookie.com/embed/${videoId}" 
+                            title="YouTube video player" 
+                            frameborder="0" 
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                            referrerpolicy="strict-origin-when-cross-origin" 
+                            allowfullscreen>
+                        </iframe>
+                    </div>
+                `;
+            });
+            return marked.parse(html, markedOptions);
+        }
+
+        add_navbar([
+            { href: '/forum_home', text: '論壇' },
+            { href: '/debate_lobby', text: '辯論大廳' },
+            { onclick: 'submit_article()', text: '發布文章' },
+        ]);
+    </script>
+
+    <main class="pt-20 md:pt-36 pb-32 md:pb-20 px-4 md:px-6 max-w-7xl mx-auto min-h-screen flex flex-col md:flex-row gap-8">
+
+        <!-- 手機版步驟指示器 -->
+        <div class="mobile-stepper md:hidden mt-2">
+            <div class="mobile-step-item" data-step="1">
+                <div class="step-dot">1</div>
+                <span>基礎</span>
+            </div>
+            <div class="mobile-step-line"></div>
+            <div class="mobile-step-item" data-step="2">
+                <div class="step-dot">2</div>
+                <span>內容</span>
+            </div>
+            <div class="mobile-step-line"></div>
+            <div class="mobile-step-item" data-step="3">
+                <div class="step-dot">3</div>
+                <span>資料</span>
+            </div>
+            <div class="mobile-step-line"></div>
+            <div class="mobile-step-item" data-step="4">
+                <div class="step-dot">4</div>
+                <span>發布</span>
+            </div>
+        </div>
+
+        <!-- 桌機版側邊欄 -->
+        <aside class="desktop-sidebar hidden md:block w-64 flex-shrink-0">
+            <div class="sticky top-36 space-y-4">
+                <div class="font-bold text-xl text-[var(--Primary)] mb-6">發布新文章</div>
+                <nav class="flex flex-col gap-2" id="desktop-step-nav">
+                    <div class="step-indicator active" data-step="1" onclick="goToStep(1)">
+                        <span class="step-number">1</span>
+                        <span class="font-medium">基礎設定</span>
+                    </div>
+                    <div class="step-indicator" data-step="2" onclick="goToStep(2)">
+                        <span class="step-number">2</span>
+                        <span class="font-medium">背景敘述</span>
+                    </div>
+                    <div class="step-indicator" data-step="3" onclick="goToStep(3)">
+                        <span class="step-number">3</span>
+                        <span class="font-medium">佐證資料</span>
+                    </div>
+                    <div class="step-indicator" data-step="4" onclick="goToStep(4)">
+                        <span class="step-number">4</span>
+                        <span class="font-medium">預覽與發布</span>
+                    </div>
+                </nav>
+                <div class="pt-6 border-t border-[var(--Card-Border)] mt-6">
+                    <p class="text-xs text-[var(--Text-Muted)] leading-relaxed">
+                        在數學無法黨發布議題必須遵守我們的<a class="text-[var(--Primary)] underline cursor-pointer" onclick="toggleGuidelines()">編輯準則</a>。請力求中立並提供可驗證的數據。
+                    </p>
+                    <div id="guidelines-content" class="hidden mt-3 space-y-2 text-xs text-[var(--Text-Muted)] leading-relaxed">
+                        <div class="p-3 bg-[var(--Primary-10)] rounded-xl border border-[var(--Primary-30)]">
+                            <h4 class="font-bold text-[var(--Primary)] mb-2">編輯準則</h4>
+                            <ul class="space-y-1.5 list-disc list-inside">
+                                <li>標題應具體、客觀，確實反映議題核心</li>
+                                <li>內容須基於事實，附上可驗證的數據或來源</li>
+                                <li>避免人身攻擊、歧視性言論及不實資訊</li>
+                                <li>引用外部新聞時請註明來源並附上原文連結</li>
+                                <li>使用老嫗能解的用詞，顧及社會所有成員</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- 主要表單區域 -->
+        <div class="flex-grow max-w-3xl mx-auto w-full">
+            <form id="article-form" onsubmit="return false;">
+                
+                <!-- STEP 1: 基礎設定 -->
+                <section class="step-section active" id="step-1">
+                    <div class="mb-8">
+                        <h2 class="step-title">定義範圍</h2>
+                        <p class="step-desc">請提供一個清晰且客觀的標題，具體說明公共政策或社會議題。</p>
+                    </div>
+                    
+                    <div class="space-y-6">
+                        <div class="card p-6 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl">
+                            <label class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-2" for="post-title">議題標題</label>
+                            <input type="text" placeholder="例如：第四區城市森林化計畫" class="form-input-custom" id="post-title" maxlength="100">
+                        </div>
+
+                        <div class="card p-6 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl">
+                            <label class="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-2" for="post-author">作者名稱</label>
+                            <input type="text" placeholder="請輸入作者名稱..." disabled class="form-input-custom opacity-60 cursor-not-allowed" id="post-author">
+                        </div>
+
+                        <div class="card p-6 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl">
+                            <div class="flex items-center space-x-2 mb-3">
+                                <span class="material-symbols-outlined text-gray-400 text-sm">label</span>
+                                <span class="text-xs text-gray-400 font-bold uppercase tracking-wider">選擇話題分類</span>
+                            </div>
+                            <div class="flex flex-wrap gap-2 md:gap-3" id="tag-container">
+                                <div onclick="toggleTag(this)" class="tag-pill text-sm">社會議題</div>
+                                <div onclick="toggleTag(this)" class="tag-pill text-sm">財經</div>
+                                <div onclick="toggleTag(this)" class="tag-pill text-sm">其他</div>
+
+                                <div class="flex items-center ml-1">
+                                    <input type="text" id="custom-tag-input" placeholder="自訂標籤..."
+                                        class="bg-[var(--Interaction-Bg)] border border-gray-200 rounded-full px-3 py-1 text-sm focus:outline-none focus:border-[var(--Primary)] focus:bg-[var(--Card-Bg)] transition-all w-28 text-main"
+                                        onkeydown="handleTagInput(event)" maxlength="10">
+                                    <button onclick="addCustomTag()" type="button"
+                                        class="ml-2 text-gray-400 hover:text-[var(--Primary)] transition-colors">
+                                        <span class="material-symbols-outlined text-xl align-middle">add_circle</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- STEP 2: 背景敘述 -->
+                <section class="step-section" id="step-2">
+                    <div class="mb-8">
+                        <h2 class="step-title">背景敘述</h2>
+                        <p class="step-desc">說明脈絡、現狀，以及為何此議題需要大眾共同關注。</p>
+                    </div>
+
+                    <!-- 工具欄 (上方) -->
+                    <div class="editor-toolbar flex items-center justify-start space-x-1 md:space-x-3 p-2 md:p-4 mb-4 rounded-2xl bg-[var(--Nav-Bg)] border border-[var(--Nav-Border)]">
+                        <div class="flex items-center space-x-1 md:space-x-3 overflow-x-auto no-scrollbar">
+                            <button type="button" onclick="execCmd('bold')" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="粗體">
+                                <span class="material-symbols-outlined">format_bold</span>
+                            </button>
+                            <button type="button" onclick="execCmd('formatBlock', 'H2')" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="副標題">
+                                <span class="material-symbols-outlined">title</span>
+                            </button>
+                            <button type="button" onclick="execCmd('insertUnorderedList')" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="列表">
+                                <span class="material-symbols-outlined">format_list_bulleted</span>
+                            </button>
+                            <button type="button" onclick="execCmd('insertOrderedList')" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="數字列表">
+                                <span class="material-symbols-outlined">format_list_numbered</span>
+                            </button>
+                            <button type="button" onclick="insertTable()" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="插入表格">
+                                <span class="material-symbols-outlined">table</span>
+                            </button>
+                            <span class="w-px h-6 bg-gray-200 mx-1 md:mx-2 flex-shrink-0 hidden md:block"></span>
+                            <button type="button" onclick="document.getElementById('image-upload').click()" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="上傳圖片">
+                                <span class="material-symbols-outlined">image</span>
+                            </button>
+                            <button type="button" onclick="insertLink()" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="插入連結">
+                                <span class="material-symbols-outlined">link</span>
+                            </button>
+                            <button type="button" onclick="insertYouTube()" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="嵌入 YouTube 影片">
+                                <span class="material-symbols-outlined">smart_display</span>
+                            </button>
+                            <span class="w-px h-6 bg-gray-200 mx-1 md:mx-2 flex-shrink-0 hidden md:block"></span>
+                            <button type="button" onclick="execCmd('removeFormat')" class="tag-pill p-2 md:p-1 border-0 md:border-2" title="清除格式">
+                                <span class="material-symbols-outlined">format_clear</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 編輯區域 -->
+                    <div class="card p-0 overflow-hidden shadow-none border-0 md:shadow-sm md:border md:border-gray-200">
+                        <div id="editor" class="editor-container min-h-[300px] md:min-h-[400px] p-4 md:p-8" contenteditable="true" placeholder="在這裡開始書寫你的數學見解..."></div>
+                    </div>
+                </section>
+
+                <!-- STEP 3: 佐證資料 -->
+                <section class="step-section" id="step-3">
+                    <div class="mb-8">
+                        <h2 class="step-title">佐證資料</h2>
+                        <p class="step-desc">添加數據圖表或外部新聞來源，為辯論建立高品質的資訊基礎。</p>
+                    </div>
+                    
+                    <div class="space-y-6">
+                        <!-- 引用外部新聞 -->
+                        <div class="card p-6 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl">
+                            <div class="flex items-center justify-between mb-3 cursor-pointer" onclick="document.getElementById('enable-news-checkbox').click()">
+                                <div class="flex items-center space-x-2">
+                                    <span class="material-symbols-outlined text-gray-400 text-sm">newspaper</span>
+                                    <span class="text-xs text-gray-400 font-bold uppercase tracking-wider">引用外部新聞 (選填)</span>
+                                </div>
+                                <label class="switch" onclick="event.stopPropagation();">
+                                    <input type="checkbox" id="enable-news-checkbox" onchange="toggleNewsPanel(this.checked)">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div id="news-config-content" class="hidden space-y-3 pt-2 border-t border-[var(--Card-Border)] mt-2">
+                                <div id="news-quotes-container" class="space-y-4">
+                                    <!-- Dynamic quotes will be added here -->
+                                </div>
+                                <button type="button" onclick="addNewsQuote()" class="w-full py-2 border-2 border-dashed border-[var(--Card-Border)] text-[var(--Text-Muted)] rounded-xl text-xs font-bold hover:border-[var(--Primary)] hover:text-[var(--Primary)] transition-colors flex items-center justify-center space-x-1">
+                                    <span class="material-symbols-outlined text-sm">add</span>
+                                    <span>新增一筆引用</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- STEP 4: 預覽與發布 -->
+                <section class="step-section" id="step-4">
+                    <div class="mb-8">
+                        <h2 class="step-title">預覽與發布</h2>
+                        <p class="step-desc">定義互動方式並檢查您的提案，確認無誤後即可發布。</p>
+                    </div>
+
+                    <div class="space-y-6">
+                        <!-- 投票設定 -->
+                        <div class="card p-6 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl">
+                            <div class="flex items-center justify-between mb-3 cursor-pointer" onclick="document.getElementById('enable-poll-checkbox').click()">
+                                <div class="flex items-center space-x-2">
+                                    <span class="material-symbols-outlined text-gray-400 text-sm">poll</span>
+                                    <span class="text-xs text-gray-400 font-bold uppercase tracking-wider">建立投票 (選填)</span>
+                                </div>
+                                <label class="switch" onclick="event.stopPropagation();">
+                                    <input type="checkbox" id="enable-poll-checkbox" onchange="togglePollPanel(this.checked)">
+                                    <span class="slider"></span>
+                                </label>
+                            </div>
+                            
+                            <div id="poll-config-content" class="hidden space-y-3 pt-2 border-t border-[var(--Card-Border)] mt-2">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 mb-1">投票主題 / 問題</label>
+                                    <input type="text" id="poll-question" placeholder="例如：你支持下個月起水費調漲嗎？" class="form-input-custom">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-40064 mb-1">投票選項</label>
+                                    <div id="poll-options-container" class="space-y-2">
+                                        <div class="flex items-center space-x-2 option-input-wrapper">
+                                            <input type="text" placeholder="選項 1" class="poll-option-input flex-grow form-input-custom">
+                                            <button onclick="removePollOption(this)" type="button" class="text-red-500 hover:text-red-700 transition-colors p-1"><span class="material-symbols-outlined text-lg">delete</span></button>
+                                        </div>
+                                        <div class="flex items-center space-x-2 option-input-wrapper">
+                                            <input type="text" placeholder="選項 2" class="poll-option-input flex-grow form-input-custom">
+                                            <button onclick="removePollOption(this)" type="button" class="text-red-500 hover:text-red-700 transition-colors p-1"><span class="material-symbols-outlined text-lg">delete</span></button>
+                                        </div>
+                                    </div>
+                                    <button onclick="addPollOption()" type="button" class="mt-2 text-xs text-[#3A7CA5] flex items-center gap-1 font-bold"><span class="material-symbols-outlined text-sm">add_circle</span> 新增選項</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 提案預覽 -->
+                        <div class="card p-8 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl">
+                            <div class="flex justify-between items-center mb-6">
+                                <span class="text-xs text-[var(--Text-Muted)] font-bold uppercase tracking-widest">提案預覽</span>
+                                <span class="px-2 py-1 bg-[var(--Interaction-Bg)] rounded text-xs text-[var(--Primary)] font-medium">草稿</span>
+                            </div>
+                            <h3 class="text-2xl font-bold text-[var(--Primary)] mb-2 truncate" id="preview-title">請先輸入標題...</h3>
+                            <div class="flex flex-wrap gap-2 mt-4" id="preview-tags"></div>
+                            <div class="mt-6 pt-6 border-t border-[var(--Card-Border)]">
+                                <div class="flex items-center gap-2 text-xs text-[var(--Text-Muted)]">
+                                    <span class="material-symbols-outlined">info</span>
+                                    發布後將無法修改，請確認內容正確。
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 步驟導航按鈕 -->
+                <div class="flex justify-between items-center pt-8 border-t border-[var(--Card-Border)] mt-8">
+                    <button type="button" onclick="prevStep()" id="prev-btn" class="px-6 py-2 font-medium text-[var(--Text-Muted)] hover:bg-[var(--Interaction-Bg)] rounded-full transition-all flex items-center gap-2">
+                        <span class="material-symbols-outlined">arrow_back</span>
+                        上一步
+                    </button>
+                    <div class="flex-grow"></div>
+                    <div class="flex items-center gap-2">
+                        <div id="batch-card-wrapper" class="hidden flex items-center gap-2 mr-2">
+                            <input type="number" id="batch-card-count" min="1" max="20" placeholder="張數" class="form-input-custom !w-16 sm:!w-20 !py-2 sm:!py-2.5 text-center text-sm" oninput="userCustomizedCount = true;" title="自訂產生的卡片張數">
+                            <button type="button" onclick="redirectToBatchCard()" class="btn btn-secondary flex items-center gap-1.5 !px-4 sm:!px-6 !py-2 sm:!py-3 text-xs sm:text-sm" title="使用批次卡片生成器產生社群卡片">
+                                <span class="material-symbols-outlined text-sm sm:text-base">style</span>
+                                產生卡片
+                            </button>
+                        </div>
+                        <button type="button" onclick="nextStep()" id="next-btn" class="btn-primary flex items-center gap-2">
+                            下一步
+                            <span class="material-symbols-outlined">arrow_forward</span>
+                        </button>
+                        <button type="button" onclick="submit_article()" id="submit-btn" class="hidden px-8 py-3 bg-[var(--Primary)] text-white font-medium rounded-full hover:shadow-lg active:scale-95 transition-all flex items-center gap-2">
+                            發布議題
+                            <span class="material-symbols-outlined">send</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <!-- 隱藏的圖片上傳 input -->
+    <input type="file" id="image-upload" accept="image/*" class="hidden">
+
+    <script>
+        const articleId = "{{ article_id }}";
+        const articleContent = document.getElementById("editor");
+        let currentStep = 1;
+        const totalSteps = 4;
+        let userCustomizedCount = false;
+
+        // 進入頁面時立即檢查權限
+        async function checkPermission() {
+            await fetch('/get_current_user')
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.logged_in) {
+                        alert('此頁面需要登入後才能存取！');
+                        window.location.href = `/login_page?next=/edit_article/${articleId}`;
+                    } else {
+                        document.getElementById('post-author').value = `${data.username}`;
+                        window.current_user = data.username;
+                    }
+                });
+
+            if (articleId !== "new") {
+                fetch('/get_article_content', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ article_id: articleId })
+                })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.author !== window.current_user) {
+                            alert('你沒有權限編輯這篇文章！');
+                            return;
+                        }
+                        document.getElementById('post-title').value = data.title;
+                        let contentHtml = data.content || '';
+                        if (contentHtml && !contentHtml.trim().startsWith('<')) {
+                            contentHtml = mdToHtml(contentHtml);
+                        }
+                        document.getElementById('editor').innerHTML = contentHtml;
+
+                        if (data.poll) {
+                            document.getElementById('enable-poll-checkbox').checked = true;
+                            togglePollPanel(true);
+                            document.getElementById('poll-question').value = data.poll.question || '';
+                            const container = document.getElementById('poll-options-container');
+                            container.innerHTML = '';
+                            if (Array.isArray(data.poll.options)) {
+                                data.poll.options.forEach(opt => {
+                                    addPollOption(opt.text);
+                                });
+                            }
+                        }
+
+                        if (data.news_quote) {
+                            const nqList = Array.isArray(data.news_quote) ? data.news_quote : [data.news_quote];
+                            if (nqList.length > 0) {
+                                document.getElementById('enable-news-checkbox').checked = true;
+                                toggleNewsPanel(true);
+                                document.getElementById('news-quotes-container').innerHTML = ''; // clear default
+                                nqList.forEach(nq => addNewsQuote(nq));
+                            }
+                        }
+
+                        if (data.hashtags && Array.isArray(data.hashtags)) {
+                            data.hashtags.forEach(tag => {
+                                const existingPills = Array.from(document.querySelectorAll('.tag-pill'));
+                                const match = existingPills.find(pill => pill.innerText.trim() === tag);
+                                if (match) {
+                                    match.classList.add('active');
+                                } else {
+                                    const tagContainer = document.getElementById('tag-container');
+                                    const newTag = document.createElement('div');
+                                    newTag.className = 'tag-pill text-sm active';
+                                    newTag.innerText = tag;
+                                    newTag.onclick = function () { toggleTag(this); };
+                                    const inputContainer = document.getElementById('custom-tag-input').parentElement;
+                                    tagContainer.insertBefore(newTag, inputContainer);
+                                }
+                            });
+                        }
+                    });
+            }
+        }
+        checkPermission();
+
+        // 編輯準則展開/收合
+        function toggleGuidelines() {
+            const el = document.getElementById('guidelines-content');
+            el.classList.toggle('hidden');
+        }
+
+        // 步驟切換邏輯
+        function updateStepUI() {
+            // 更新 section 顯示
+            for (let i = 1; i <= totalSteps; i++) {
+                const step = document.getElementById(`step-${i}`);
+                if (i === currentStep) {
+                    step.classList.add('active');
+                } else {
+                    step.classList.remove('active');
+                }
+            }
+
+            // 更新桌面版側邊欄
+            document.querySelectorAll('.step-indicator').forEach(indicator => {
+                const step = parseInt(indicator.dataset.step);
+                if (step === currentStep) {
+                    indicator.classList.add('active');
+                } else {
+                    indicator.classList.remove('active');
+                }
+            });
+
+            // 更新手機版 stepper
+            document.querySelectorAll('.mobile-step-item').forEach(item => {
+                const step = parseInt(item.dataset.step);
+                if (step === currentStep) {
+                    item.classList.add('active');
+                } else {
+                    item.classList.remove('active');
+                }
+            });
+
+            // 更新按鈕
+            const prevBtn = document.getElementById('prev-btn');
+            const nextBtn = document.getElementById('next-btn');
+            const submitBtn = document.getElementById('submit-btn');
+            const batchCardWrapper = document.getElementById('batch-card-wrapper');
+
+            if (currentStep === 1) {
+                prevBtn.classList.add('hidden');
+            } else {
+                prevBtn.classList.remove('hidden');
+            }
+
+            if (currentStep === totalSteps) {
+                nextBtn.classList.add('hidden');
+                submitBtn.classList.remove('hidden');
+                if (batchCardWrapper) {
+                    batchCardWrapper.classList.remove('hidden');
+                }
+                updatePreview();
+                if (typeof updateBatchCardCount === 'function') {
+                    updateBatchCardCount();
+                }
+            } else {
+                nextBtn.classList.remove('hidden');
+                submitBtn.classList.add('hidden');
+                if (batchCardWrapper) {
+                    batchCardWrapper.classList.add('hidden');
+                }
+            }
+
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function nextStep() {
+            if (currentStep < totalSteps) {
+                currentStep++;
+                updateStepUI();
+            }
+        }
+
+        function prevStep() {
+            if (currentStep > 1) {
+                currentStep--;
+                updateStepUI();
+            }
+        }
+
+        function goToStep(step) {
+            if (step >= 1 && step <= totalSteps) {
+                currentStep = step;
+                updateStepUI();
+            }
+        }
+
+        function updatePreview() {
+            const title = document.getElementById('post-title').value;
+            document.getElementById('preview-title').innerText = title || "未命名議題";
+            
+            const tags = Array.from(document.querySelectorAll('.tag-pill.active')).map(pill => pill.innerText);
+            const previewTags = document.getElementById('preview-tags');
+            previewTags.innerHTML = tags.map(tag => `<span class="px-2 py-1 bg-[var(--Interaction-Bg)] rounded text-xs text-[var(--Primary)] font-medium">${tag}</span>`).join('');
+        }
+
+        // 標籤相關功能
+        function toggleTag(element) {
+            element.classList.toggle('active');
+        }
+
+        function handleTagInput(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                addCustomTag();
+            }
+        }
+
+        function addCustomTag() {
+            const input = document.getElementById('custom-tag-input');
+            const value = input.value.trim();
+            if (!value) return;
+
+            const existingTags = Array.from(document.querySelectorAll('.tag-pill')).map(t => t.innerText);
+            if (existingTags.includes(value)) {
+                alert('此標籤已存在！');
+                input.value = '';
+                return;
+            }
+
+            const tagContainer = document.getElementById('tag-container');
+            const newTag = document.createElement('div');
+            newTag.className = 'tag-pill text-sm active';
+            newTag.innerText = value;
+            newTag.onclick = function () { toggleTag(this); };
+
+            const inputContainer = input.parentElement;
+            tagContainer.insertBefore(newTag, inputContainer);
+
+            input.value = '';
+        }
+
+        // 編輯器相關
+        window.onload = function () {
+            document.execCommand('defaultParagraphSeparator', false, 'p');
+            updateStepUI();
+        };
+
+        function execCmd(command, value = null) {
+            document.execCommand(command, false, value);
+            document.getElementById('editor').focus();
+        }
+
+        // 插入圖片
+        document.getElementById('image-upload').addEventListener('change', function (event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const img = new Image();
+                img.onload = function () {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    const MAX_WIDTH = 1024;
+
+                    if (width > MAX_WIDTH) {
+                        height *= MAX_WIDTH / width;
+                        width = MAX_WIDTH;
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+                    const imgHTML = `<img src="${dataUrl}" class="rounded-lg shadow-sm my-4 w-full" alt="Uploaded Image">`;
+                    execCmd('insertHTML', imgHTML);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        });
+
+        function insertLink() {
+            const selection = window.getSelection();
+            let selectedText = selection.toString();
+
+            if (!selectedText) {
+                const customText = prompt("請輸入要顯示的文字 (例如：點我):", "點我");
+                if (!customText) return;
+
+                const url = prompt("請輸入網址:", "");
+                if (!url || url === "https://") return;
+
+                const linkHTML = `<a href="${url}" target="_blank" style="color: #3A7CA5;">${customText}</a>`;
+                document.execCommand('insertHTML', false, linkHTML);
+            } else {
+                const url = prompt("請輸入網址:", "https://");
+                if (url && url !== "https://") {
+                    document.execCommand('createLink', false, url);
+                    const parentEl = selection.focusNode.parentElement;
+                    if (parentEl.tagName === 'A') {
+                        parentEl.target = "_blank";
+                        parentEl.style.color = "#3A7CA5";
+                    }
+                }
+            }
+        }
+
+        function insertYouTube() {
+            const url = prompt("請輸入 YouTube 影片網址 (例如: https://www.youtube.com/watch?v=xxxx 或 https://youtu.be/xxxx):", "");
+            if (!url) return;
+
+            let videoId = "";
+            const youtubeRegex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/i;
+            const match = url.match(youtubeRegex);
+
+            if (match && match[1]) {
+                videoId = match[1];
+            } else {
+                alert("無效的 YouTube 網址！");
+                return;
+            }
+
+            const embedHTML = `
+                <div class="video-container" contenteditable="false">
+                    <iframe width="560" height="315" 
+                        src="https://www.youtube-nocookie.com/embed/${videoId}" 
+                        title="YouTube video player" 
+                        frameborder="0" 
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                        referrerpolicy="strict-origin-when-cross-origin" 
+                        allowfullscreen>
+                    </iframe>
+                </div>
+                <p><br></p>`;
+            document.execCommand('insertHTML', false, embedHTML);
+        }
+
+        function insertTable() {
+            const rows = parseInt(prompt("請輸入表格行數:", "3"), 10);
+            if (!rows || rows < 1) return;
+            const cols = parseInt(prompt("請輸入表格列數:", "3"), 10);
+            if (!cols || cols < 1) return;
+
+            let tableHTML = '<div class="table-wrapper"><table class="article-table">';
+            
+            // 表頭
+            tableHTML += '<thead><tr>';
+            for (let c = 0; c < cols; c++) {
+                tableHTML += '<th>欄位 ' + (c + 1) + '</th>';
+            }
+            tableHTML += '</tr></thead>';
+            
+            // 表身
+            tableHTML += '<tbody>';
+            for (let r = 1; r < rows; r++) {
+                tableHTML += '<tr>';
+                for (let c = 0; c < cols; c++) {
+                    tableHTML += '<td>&nbsp;</td>';
+                }
+                tableHTML += '</tr>';
+            }
+            tableHTML += '</tbody></table></div><p><br></p>';
+
+            document.execCommand('insertHTML', false, tableHTML);
+            document.getElementById('editor').focus();
+        }
+
+        // 投票相關
+        function togglePollPanel(checked) {
+            const content = document.getElementById('poll-config-content');
+            if (checked) {
+                content.classList.remove('hidden');
+            } else {
+                content.classList.add('hidden');
+            }
+        }
+
+        function toggleNewsPanel(show) {
+            const content = document.getElementById('news-config-content');
+            if (show) {
+                content.classList.remove('hidden');
+                if (document.getElementById('news-quotes-container').children.length === 0) {
+                    addNewsQuote();
+                }
+            } else {
+                content.classList.add('hidden');
+            }
+        }
+
+        function addNewsQuote(data = {}) {
+            const container = document.getElementById('news-quotes-container');
+            const quoteDiv = document.createElement('div');
+            quoteDiv.className = 'quote-item bg-[var(--Interaction-Bg)] p-4 rounded-xl border border-[var(--Card-Border)] relative mt-2';
+            quoteDiv.innerHTML = `
+                <button type="button" onclick="this.parentElement.remove()" class="absolute top-2 right-2 text-[var(--Text-Muted)] hover:text-[var(--Error)] transition-colors p-1">
+                    <span class="material-symbols-outlined text-sm">close</span>
+                </button>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-2">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-400 mb-1">新聞標題</label>
+                        <input type="text" class="quote-title form-input-custom" placeholder="例如：水費喊漲！全台水費下月起平均調幅50%" value="${(data.title || '').replace(/"/g, '&quot;')}">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-400 mb-1">新聞來源</label>
+                        <input type="text" class="quote-source form-input-custom" placeholder="例如：自由時報、BBC News" value="${(data.source || '').replace(/"/g, '&quot;')}">
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <label class="block text-xs font-bold text-gray-400 mb-1">新聞連結 URL</label>
+                    <input type="text" class="quote-url form-input-custom" placeholder="例如：https://news.example.com/water-price" value="${(data.url || '').replace(/"/g, '&quot;')}">
+                </div>
+                <div class="mt-3">
+                    <label class="block text-xs font-bold text-gray-400 mb-1">引用文字/摘要</label>
+                    <textarea rows="3" placeholder="請輸入欲引用的新聞段落或大綱內容..." class="quote-snippet w-full bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-[var(--Primary)] text-main resize-none">${data.snippet || ''}</textarea>
+                </div>
+            `;
+            container.appendChild(quoteDiv);
+        }
+
+        function addPollOption(text = "") {
+            const container = document.getElementById('poll-options-container');
+            const optionCount = container.children.length + 1;
+            const optionHtml = `
+                <div class="flex items-center space-x-2 option-input-wrapper">
+                    <input type="text" placeholder="選項 ${optionCount}" value="${text}" class="poll-option-input flex-grow form-input-custom">
+                    <button onclick="removePollOption(this)" type="button" class="text-red-500 hover:text-red-700 transition-colors p-1"><span class="material-symbols-outlined text-lg">delete</span></button>
+                </div>
+            `;
+            container.insertAdjacentHTML('beforeend', optionHtml);
+        }
+
+        function removePollOption(btn) {
+            const wrapper = btn.closest('.option-input-wrapper');
+            const container = document.getElementById('poll-options-container');
+            if (container.children.length <= 2) {
+                alert("投票最少需要兩個選項！");
+                return;
+            }
+            wrapper.remove();
+            Array.from(container.querySelectorAll('.poll-option-input')).forEach((input, index) => {
+                input.placeholder = `選項 ${index + 1}`;
+            });
+        }
+
+        // 提交文章
+        function submit_article() {
+            const title = document.getElementById('post-title').value;
+            const author = document.getElementById('post-author').value;
+            const htmlContent = document.getElementById('editor').innerHTML;
+
+            if (!title || !author || !htmlContent.trim()) {
+                alert("請填寫標題、作者與內容！");
+                return;
+            }
+
+            const desktopBtn = document.querySelector('#nav-buttons a[onclick="submit_article()"]');
+            const mobileBtn = document.getElementById('mobile-publish-btn');
+            const submitBtn = document.getElementById('submit-btn');
+
+            const setBtnLoading = (btn, isLoading) => {
+                if (!btn) return;
+                if (isLoading) {
+                    btn.classList.add('loading-btn');
+                    btn.setAttribute('data-original-html', btn.innerHTML);
+                    btn.innerHTML = `<div class="spinner"></div><span>發布中...</span>`;
+                } else {
+                    btn.classList.remove('loading-btn');
+                    if (btn.getAttribute('data-original-html')) {
+                        btn.innerHTML = btn.getAttribute('data-original-html');
+                    }
+                }
+            };
+
+            setBtnLoading(desktopBtn, true);
+            setBtnLoading(mobileBtn, true);
+            setBtnLoading(submitBtn, true);
+
+            const editorEl = document.getElementById('editor');
+            const imgElements = editorEl.querySelectorAll('img');
+            const currentImgs = Array.from(imgElements).map(img => img.src);
+
+            const hashtags = Array.from(document.querySelectorAll('.tag-pill.active'))
+                .map(pill => pill.innerText);
+
+            const yt_id_match = htmlContent.match(/youtube(?:-nocookie)?\.com\/embed\/([^"?\s]+)/);
+            const yt_id = yt_id_match ? yt_id_match[1] : null;
+
+            let poll = null;
+            if (document.getElementById('enable-poll-checkbox').checked) {
+                const question = document.getElementById('poll-question').value.trim();
+                const optionInputs = Array.from(document.querySelectorAll('.poll-option-input'));
+                const options = optionInputs.map(input => input.value.trim()).filter(val => val !== "");
+                
+                if (!question) {
+                    alert("請輸入投票主題！");
+                    setBtnLoading(desktopBtn, false);
+                    setBtnLoading(mobileBtn, false);
+                    setBtnLoading(submitBtn, false);
+                    return;
+                }
+                if (options.length < 2) {
+                    alert("投票最少需要兩個非空的選項！");
+                    setBtnLoading(desktopBtn, false);
+                    setBtnLoading(mobileBtn, false);
+                    setBtnLoading(submitBtn, false);
+                    return;
+                }
+                poll = {
+                    question: question,
+                    options: options
+                };
+            }
+
+            let news_quote = [];
+            if (document.getElementById('enable-news-checkbox').checked) {
+                const quoteItems = document.querySelectorAll('.quote-item');
+                let hasError = false;
+                
+                quoteItems.forEach(item => {
+                    const title = item.querySelector('.quote-title').value.trim();
+                    const source = item.querySelector('.quote-source').value.trim();
+                    const url = item.querySelector('.quote-url').value.trim();
+                    const snippet = item.querySelector('.quote-snippet').value.trim();
+                    
+                    if (title || source || url || snippet) {
+                        if (!title || !source || !url) {
+                            hasError = true;
+                        } else {
+                            news_quote.push({ title, source, url, snippet });
+                        }
+                    }
+                });
+
+                if (hasError) {
+                    alert("請完整填寫所有引用的標題、來源與連結！");
+                    setBtnLoading(desktopBtn, false);
+                    setBtnLoading(mobileBtn, false);
+                    setBtnLoading(submitBtn, false);
+                    return;
+                }
+            }
+
+            fetch('/submit_article', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    "title": title,
+                    "author": author,
+                    "content": htmlContent,
+                    "imgs": currentImgs,
+                    "id": articleId,
+                    "hashtags": hashtags,
+                    "yt_id": yt_id,
+                    "poll": poll,
+                    "news_quote": news_quote
+                })
+            }).then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        alert('文章發布成功！');
+                        window.location.href = "/forum_home";
+                    } else {
+                        alert('儲存失敗：' + data.message);
+                        setBtnLoading(desktopBtn, false);
+                        setBtnLoading(mobileBtn, false);
+                        setBtnLoading(submitBtn, false);
+                    }
+                })
+                .catch(err => {
+                    console.error("Submission error:", err);
+                    alert('發生連線錯誤，請稍後再試。');
+                    setBtnLoading(desktopBtn, false);
+                    setBtnLoading(mobileBtn, false);
+                    setBtnLoading(submitBtn, false);
+                });
+        }
+
+        // 批次社群卡片 (BatchCard API) 整合功能
+        function updateBatchCardCount() {
+            if (userCustomizedCount) return;
+            
+            const editor = document.getElementById('editor');
+            if (!editor) return;
+            
+            // 統計副標題數量 (H2 標籤)
+            const subheadings = editor.getElementsByTagName('h2');
+            const subheadingCount = subheadings.length;
+            
+            // 最多 10 張最少 3 張
+            const calculatedCount = Math.max(3, Math.min(10, subheadingCount));
+            
+            const countInput = document.getElementById('batch-card-count');
+            if (countInput) {
+                countInput.value = calculatedCount;
+            }
+        }
+
+        function getFinalCardCount() {
+            const countInput = document.getElementById('batch-card-count');
+            if (!countInput) return 3;
+            
+            const manualValue = parseInt(countInput.value, 10);
+            if (!isNaN(manualValue) && manualValue >= 1) {
+                return manualValue;
+            }
+            
+            // 回退至自動統計值
+            const editor = document.getElementById('editor');
+            const subheadingCount = editor ? editor.getElementsByTagName('h2').length : 0;
+            return Math.max(3, Math.min(10, subheadingCount));
+        }
+
+        function redirectToBatchCard() {
+            const title = document.getElementById('post-title').value.trim();
+            const htmlContent = document.getElementById('editor').innerHTML;
+            
+            // 轉換為 Markdown
+            const markdownContent = turndownService.turndown(htmlContent);
+            const fullText = (title ? `# ${title}\n\n` : '') + markdownContent;
+            
+            if (!fullText.trim()) {
+                alert("請先填寫文章內容！");
+                return;
+            }
+            
+            const count = getFinalCardCount();
+            const baseUrl = 'https://enkaichang.github.io/batch_card/';
+            const url = `${baseUrl}#auto=true&count=${count}&text=${encodeURIComponent(fullText)}`;
+            
+            window.open(url, '_blank');
+        }
+
+        // 監聽快捷鍵
+        document.getElementById('editor').addEventListener('keydown', function (e) {
+            if (e.ctrlKey || e.metaKey) {
+                if (e.key === 'b') { e.preventDefault(); execCmd('bold'); }
+            }
+        });
+    </script>
+</body>
+</html>

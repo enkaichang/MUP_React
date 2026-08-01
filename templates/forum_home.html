@@ -1,0 +1,1161 @@
+<!-- Version 2.6 - Added Pinned Placeholder Logic -->
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% if board %}{{ board }} - 數學無法黨論壇{% else %}數學無法黨 | 討論區首頁{% endif %}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Antique+B1&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="static/style.css">
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+    <link rel="icon" href="/static/favicon.ico">
+    <style>
+        .badge-official {
+            background-color: var(--Badge-Official-Bg);
+            color: var(--Primary);
+            font-size: 0.75rem;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            border: 1px solid var(--Nav-Border);
+        }
+
+        .badge-official .material-symbols-outlined {
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <nav id="navbar" class="fixed z-[100] w-full flex items-center justify-center"></nav>
+
+    <script src="static/nav.js"></script>
+    <script src="static/login.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script>
+        // 設定 Marked
+        marked.setOptions({
+            breaks: true,
+            gfm: true
+        });
+
+        function renderPreview(content) {
+            if (!content) return "";
+            let cleanContent = content.replace(/@\[youtube\]\(([^)]+)\)/g, '');
+            let tmp = document.createElement("DIV");
+            tmp.innerHTML = cleanContent.trim().startsWith('<') ? cleanContent : marked.parse(cleanContent);
+            return tmp.textContent || tmp.innerText || "";
+        }
+
+        add_navbar([{ href: '/debate_lobby', text: '辯論大廳' }], { search: true });
+    </script>
+
+    <main class="pt-28 md:pt-32 pb-20 px-4 md:px-6 max-w-[1600px] mx-auto flex flex-col xl:flex-row justify-center items-start gap-6">
+        <!-- 左側對稱佔位區（維持主要內容區塊絕對置中） -->
+        <div class="hidden xl:block w-64 shrink-0 pointer-events-none" aria-hidden="true"></div>
+
+        <!-- 主要內容區塊（畫面絕對置中，恢復原本寬敞寬度 max-w-5xl） -->
+        <div class="flex-1 w-full max-w-5xl mx-auto xl:mx-0">
+            <input id="search-input" type="text" class="hidden">
+
+            <section id="hero-section" class="mb-10">
+                {% if board in ['財經版', '財經'] %}
+                <div class="card p-6 md:p-8 relative overflow-hidden border border-[var(--Nav-Border)] transition-all mb-6">
+                    <div class="absolute right-0 top-0 bottom-0 w-full md:w-2/3 pointer-events-none opacity-25 dark:opacity-30 flex items-center justify-end overflow-hidden">
+                        <svg class="w-full h-full max-h-60" viewBox="0 0 600 200" preserveAspectRatio="none" fill="none">
+                            <defs>
+                                <linearGradient id="trendGradSSR" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="var(--Primary)" stop-opacity="0.45"/>
+                                    <stop offset="100%" stop-color="var(--Primary)" stop-opacity="0"/>
+                                </linearGradient>
+                            </defs>
+                            <!-- Grid Lines -->
+                            <line x1="0" y1="40" x2="600" y2="40" stroke="var(--Text-Muted)" stroke-opacity="0.2" stroke-dasharray="4 4"/>
+                            <line x1="0" y1="100" x2="600" y2="100" stroke="var(--Text-Muted)" stroke-opacity="0.2" stroke-dasharray="4 4"/>
+                            <line x1="0" y1="160" x2="600" y2="160" stroke="var(--Text-Muted)" stroke-opacity="0.2" stroke-dasharray="4 4"/>
+                            
+                            <!-- Candlestick Accents -->
+                            <line x1="210" y1="110" x2="210" y2="155" stroke="var(--Text-Muted)" stroke-opacity="0.25" stroke-width="1"/>
+                            <rect x="207" y="120" width="6" height="20" fill="rgba(34, 197, 94, 0.25)"/>
+                            <line x1="410" y1="25" x2="410" y2="65" stroke="var(--Text-Muted)" stroke-opacity="0.25" stroke-width="1"/>
+                            <rect x="407" y="32" width="6" height="22" fill="rgba(239, 68, 68, 0.25)"/>
+
+                            <!-- Moving Average Line -->
+                            <path d="M 0,160 L 70,145 L 130,130 L 200,110 L 270,95 L 340,75 L 420,60 L 500,45 L 600,25" stroke="var(--Primary)" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="6 4"/>
+
+                            <!-- Sharp Trend Area Fill -->
+                            <path d="M 0,175 L 50,140 L 90,165 L 150,90 L 210,135 L 270,60 L 330,105 L 410,40 L 480,75 L 540,25 L 600,10 L 600,200 L 0,200 Z" fill="url(#trendGradSSR)"/>
+                            
+                            <!-- Sharp Main Trend Line -->
+                            <path d="M 0,175 L 50,140 L 90,165 L 150,90 L 210,135 L 270,60 L 330,105 L 410,40 L 480,75 L 540,25 L 600,10" stroke="var(--Primary)" stroke-width="3" stroke-linejoin="miter" stroke-miterlimit="5"/>
+
+                            <!-- Peak Diamond Markers -->
+                            <rect x="146" y="86" width="8" height="8" transform="rotate(45 150 90)" fill="var(--Primary)"/>
+                            <rect x="266" y="56" width="8" height="8" transform="rotate(45 270 60)" fill="var(--Primary)"/>
+                            <rect x="406" y="36" width="8" height="8" transform="rotate(45 410 40)" fill="#e8913a"/>
+                            <rect x="536" y="21" width="8" height="8" transform="rotate(45 540 25)" fill="#ef4444"/>
+                            <circle cx="600" cy="10" r="5" fill="#ef4444"/>
+                        </svg>
+                    </div>
+
+                    <div class="relative z-10 max-w-2xl space-y-4">
+                        <div class="flex items-center gap-2">
+                            <span class="badge-official">
+                                <span class="material-symbols-outlined text-base">monitoring</span>
+                                財經專題版塊
+                            </span>
+                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full" style="background: var(--Badge-Pinned-Bg); color: var(--Primary);">
+                                版面簡介
+                            </span>
+                        </div>
+
+                        <h1 class="text-2xl md:text-3xl font-black tracking-tight" style="color: var(--Text);">
+                            財經觀點與台股動態
+                        </h1>
+
+                        <p class="text-sm md:text-base leading-relaxed" style="color: var(--Text-Muted);">
+                            本版面由主要作者 <strong style="color: var(--Text); font-weight: 700;">Pibo</strong> 主筆，專注於分析台股市場（含台積電個股脈絡）、產業趨勢及總體經濟相關重要議題。
+                        </p>
+
+                        <div class="flex flex-wrap items-center gap-4 pt-2">
+                            <div class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl border" style="background: var(--Badge-Normal-Bg); border-color: var(--Nav-Border);">
+                                <div class="w-7 h-7 rounded-full flex items-center justify-center font-black text-xs text-white" style="background: var(--Primary);">
+                                    P
+                                </div>
+                                <div class="flex flex-col">
+                                    <span class="text-xs font-bold" style="color: var(--Text);">主筆作者：Pibo</span>
+                                    <span class="text-[10px]" style="color: var(--Text-Muted);">台股與經濟專題</span>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[11px] px-2 py-1 rounded-md border" style="background: var(--Card-Bg); border-color: var(--Nav-Border); color: var(--Text-Muted);">#台股分析</span>
+                                <span class="text-[11px] px-2 py-1 rounded-md border" style="background: var(--Card-Bg); border-color: var(--Nav-Border); color: var(--Text-Muted);">#總體經濟</span>
+                                <span class="text-[11px] px-2 py-1 rounded-md border" style="background: var(--Card-Bg); border-color: var(--Nav-Border); color: var(--Text-Muted);">#產業動態</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% elif initial_articles and initial_articles|length > 0 %}
+                {% set hero = initial_articles[0] %}
+                <div class="card p-0 overflow-hidden border-gray-100 mb-6 relative group">
+                    <a href="/forum_article/{{ hero.id }}" class="block">
+                        <div class="p-6">
+                            <div class="flex items-center gap-2 mb-2">
+                                <span class="text-xs font-bold text-[var(--Primary)]">#焦點貼文</span>
+                                <span class="text-xs text-gray-400">• {{ hero.author }} • {{ hero.date }}</span>
+                            </div>
+                            <h2 class="text-xl md:text-2xl font-bold text-gray-900 dark:text-white mb-2 group-hover:text-[var(--Primary)] transition-colors">{{ hero.title }}</h2>
+                            <p class="text-sm text-gray-500 line-clamp-2">{{ hero.content|striptags|truncate(120, True, '...') }}</p>
+                        </div>
+                    </a>
+                </div>
+                {% endif %}
+            </section>
+
+            <section class="space-y-4">
+                <div class="flex items-center justify-between mb-4 px-2">
+                    <h3 id="list-title" class="text-xs font-black text-gray-400 uppercase tracking-[0.2em]">
+                        Latest / {% if board %}{{ board }}{% else %}最新討論{% endif %}
+                    </h3>
+                    <div class="sort-toggle" id="sort-toggle">
+                        <button class="sort-toggle-btn active" data-sort="latest" onclick="switchSort('latest')">最新</button>
+                        <button class="sort-toggle-btn" data-sort="hot" onclick="switchSort('hot')">最熱門</button>
+                    </div>
+                </div>
+                <div id="more-news" class="min-h-[200px]">
+                    {% if initial_articles and initial_articles|length > 0 %}
+                    {% set list_articles = initial_articles if board in ['財經版', '財經'] else initial_articles[1:] %}
+                    {% for article in list_articles %}
+                    <div id="article-card-{{ article.id }}" class="card p-4 md:p-6 mb-6 overflow-hidden border-gray-100 transition-all">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center space-x-2">
+                                <div class="w-8 h-8 rounded-full bg-[var(--Badge-Pinned-Bg)] flex items-center justify-center text-[var(--Primary)] font-bold text-sm">
+                                    {{ article.author[0] if article.author else '?' }}
+                                </div>
+                                <div class="flex flex-col">
+                                    <span class="text-sm font-bold text-main">{{ article.author }}</span>
+                                    <span class="text-[10px] text-gray-400">ID: #{{ article.id }} • {{ article.date }}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <a href="/forum_article/{{ article.id }}" class="block group">
+                            <h3 class="text-lg md:text-xl font-bold text-main mb-2 group-hover:text-[var(--Secondary)] transition-colors">{{ article.title }}</h3>
+                            <p class="text-sm text-[var(--Text-Muted)] mb-3 line-clamp-2 leading-relaxed">
+                                {{ article.content|striptags|truncate(150, True, '...') }}
+                            </p>
+                        </a>
+                        {% if article.hashtags %}
+                        <div class="flex flex-wrap gap-1 mb-2">
+                            {% for tag in article.hashtags %}
+                            <span class="text-[10px] bg-[var(--Badge-Normal-Bg)] text-[var(--Text-Muted)] px-1.5 py-0.5 rounded-md mr-1 border border-[var(--Nav-Border)]">#{{ tag }}</span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                    {% endif %}
+                </div>
+                <div id="no-results" class="hidden text-center py-10">
+                    <span class="material-symbols-outlined text-5xl text-gray-200 mb-4">search_off</span>
+                    <p class="text-gray-400 text-sm">此分類下尚無內容</p>
+                </div>
+            </section>
+        </div>
+
+        <!-- 右側側邊欄 -->
+        <aside class="w-full xl:w-64 shrink-0">
+            <div class="sticky top-28 space-y-6">
+                <div class="card p-4 space-y-2">
+                    <h2 class="text-sm font-black text-gray-400 uppercase tracking-widest mb-4 px-2">版面分類</h2>
+                    <a href="/forum_home" class="block px-4 py-2 rounded-xl transition-colors {{ 'bg-gray-100 text-gray-900 font-bold' if not board else 'text-gray-500 hover:bg-gray-50' }}">全部文章</a>
+                    <a href="/forum_home?board=財經版" class="block px-4 py-2 rounded-xl transition-colors {{ 'bg-gray-100 text-gray-900 font-bold' if board in ['財經版', '財經'] else 'text-gray-500 hover:bg-gray-50' }}">財經版</a>
+                    <a href="/forum_home?board=社會議題版" class="block px-4 py-2 rounded-xl transition-colors {{ 'bg-gray-100 text-gray-900 font-bold' if board in ['社會議題版', '社會議題'] else 'text-gray-500 hover:bg-gray-50' }}">社會議題版</a>
+                </div>
+
+                <!-- 推廣卡 -->
+                <div id="promo-card"
+                    class="relative overflow-hidden rounded-2xl bg-[var(--Primary)] p-6 text-white hidden">
+                    <div class="relative z-10">
+                        <h4 class="font-display text-xl md:text-2xl mb-2 text-white">成為數友</h4>
+                        <p class="text-xs mb-4 text-white">解鎖留言及辯論等進階功能。</p>
+                        <button onclick="window.location.href='/member_benefits'"
+                            class="w-full bg-[var(--Card-Bg)] text-[var(--Primary)] font-bold text-xs py-2 rounded-lg hover:bg-[var(--Interaction-Bg)] transition-all">瞭解更多</button>
+                    </div>
+                    <div class="absolute -right-4 -bottom-4 opacity-10">
+                        <span class="material-symbols-outlined text-[120px]"
+                            style="font-variation-settings: 'FILL' 1;">account_balance</span>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <footer class="flex flex-col justify-center px-6 mt-2 mb-20">
+        <div class="max-w-7xl mx-auto w-full pt-20 text-center">
+            <p class="text-gray-400 text-sm">&copy; 2026 數學無法黨 All rights reserved</p>
+            <div class="mt-4 flex justify-center items-center gap-4">
+                <a href="/about" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">網站由來</a>
+                <span class="text-gray-400 text-xs">•</span>
+                <a href="/privacy_policy" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">隱私權聲明</a>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const heroSection = document.getElementById('hero-section');
+        const moreNewsContainer = document.getElementById('more-news');
+        const searchInput = document.getElementById('search-input');
+        const noResults = document.getElementById('no-results');
+
+        function check_login() {
+            fetch('/get_current_user')
+                .then(r => r.json())
+                .then(data => {
+                    if (!data.logged_in) {
+                        const promoCard = document.getElementById("promo-card");
+                        if (promoCard) promoCard.classList.remove('hidden');
+                    }
+                });
+        }
+        check_login();
+
+        const OFFICIAL_AUTHORS = [];
+        fetch('/get_official_authors', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                OFFICIAL_AUTHORS.push(...data);
+            });
+
+        const GRAVITY = 1.8;
+        const COMMENT_WEIGHT = 20;
+        const LIKE_WEIGHT = 10;
+        const BASE_SCORE = 20;
+
+        let allArticlesData = {{ initial_articles | tojson | safe if initial_articles else '[]' }};
+        let currentSort = 'latest';
+        let currentBatch = {{ 1 if initial_articles else 0 }};
+        let totalBatches = 0;
+        let isLoading = false;
+        let allLoaded = false;
+        const currentBoard = new URLSearchParams(window.location.search).get('board');
+
+        function renderSkeletons(count) {
+            moreNewsContainer.innerHTML = '';
+            for (let i = 0; i < count; i++) {
+                const skeletonHtml = `
+                    <div class="card p-0 mb-6 overflow-hidden border-gray-100">
+                        <div class="p-4 md:p-6 pb-2">
+                            <div class="flex items-center justify-between mb-3">
+                                <div class="flex items-center space-x-2">
+                                    <div class="w-8 h-8 rounded-full skeleton"></div>
+                                    <div class="flex flex-col space-y-1">
+                                        <div class="h-3 w-20 skeleton rounded"></div>
+                                        <div class="h-2 w-32 skeleton rounded"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="h-6 w-3/4 skeleton rounded mb-2"></div>
+                            <div class="space-y-2 mb-4">
+                                <div class="h-3 w-full skeleton rounded"></div>
+                                <div class="h-3 w-5/6 skeleton rounded"></div>
+                            </div>
+                            <div class="flex gap-1 mb-2">
+                                <div class="h-4 w-12 skeleton rounded-md"></div>
+                                <div class="h-4 w-12 skeleton rounded-md"></div>
+                            </div>
+                        </div>
+                        <div class="aspect-video w-full skeleton"></div>
+                    </div>
+                `;
+                moreNewsContainer.insertAdjacentHTML('beforeend', skeletonHtml);
+            }
+        }
+
+        function renderHeroSkeleton() {
+            heroSection.innerHTML = `
+                <div class="hero-card">
+                    <div class="hero-image skeleton" style="aspect-ratio: 16/7;"></div>
+                    <div class="hero-overlay" style="position: relative; background: var(--Card-Bg); padding: 1.5rem;">
+                        <div class="h-6 w-2/3 skeleton rounded mb-3"></div>
+                        <div class="h-4 w-1/3 skeleton rounded"></div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function calculateScore(article) {
+            if (article.isPlaceholder) return -1;
+            const V = article.views || 0;
+            const C = article.comments ? article.comments.reduce((sum, c) => sum + 1 + (c.replies ? c.replies.length : 0), 0) : 0;
+            const L = article.likes ? article.likes.length : 0;
+
+            const articleDate = new Date(article.date);
+            const now = new Date();
+            let T = (now - articleDate) / (1000 * 60 * 60);
+            if (isNaN(T) || T < 0) T = 0;
+
+            const numerator = (V * 1) + (L * LIKE_WEIGHT) + (C * COMMENT_WEIGHT) + BASE_SCORE;
+            const denominator = Math.pow((T + 2), GRAVITY);
+            return numerator / denominator;
+        }
+
+        function get_all_articles(reset = false) {
+            if (reset) {
+                currentBatch = 0;
+                allLoaded = false;
+                allArticlesData = [];
+                moreNewsContainer.innerHTML = '';
+                heroSection.innerHTML = '';
+                noResults.classList.add('hidden');
+            }
+
+            if (isLoading || allLoaded) return;
+            isLoading = true;
+
+            if (currentBatch === 0) {
+                renderHeroSkeleton();
+                renderSkeletons(3);
+            } else if (!reset && currentBatch > 0) {
+                moreNewsContainer.insertAdjacentHTML('beforeend', `
+                    <div id="loading-indicator" class="flex justify-center py-6">
+                        <div class="animate-spin rounded-full h-8 w-8 border-3 border-[var(--Primary)] border-t-transparent"></div>
+                    </div>
+                `);
+            }
+
+            fetch('/get_all_articles', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ n: currentBatch, board: currentBoard })
+            })
+                .then(response => response.json())
+                .then(data => {
+                    const loadingIndicator = document.getElementById('loading-indicator');
+                    if (loadingIndicator) loadingIndicator.remove();
+
+                    totalBatches = data.total_batches;
+                    allLoaded = currentBatch >= totalBatches - 1;
+
+                    const newArticles = data.articles.filter(a => !a.disabled && !allArticlesData.some(existing => existing.id === a.id));
+                    allArticlesData.push(...newArticles);
+
+                    if (currentBatch === 0) {
+                        if (allArticlesData.length > 0) {
+                            renderHeroCard(allArticlesData[0]);
+                        } else {
+                            heroSection.innerHTML = '';
+                            moreNewsContainer.innerHTML = '';
+                            noResults.classList.remove('hidden');
+                        }
+
+                        if (currentBoard === '財經版' || currentBoard === '財經') {
+                            fetchLymetixPrediction(() => {
+                                renderArticlesList(allArticlesData.slice(1));
+                            });
+                        } else {
+                            renderArticlesList(allArticlesData.slice(1));
+                        }
+                    } else {
+                        renderArticlesList(newArticles, true);
+                    }
+
+                    currentBatch++;
+                    isLoading = false;
+                })
+                .catch(err => {
+                    console.error(err);
+                    isLoading = false;
+                });
+        }
+
+        function isOfficial(authorName) {
+            return OFFICIAL_AUTHORS.includes(authorName);
+        }
+
+        function switchSort(sort) {
+            currentSort = sort;
+            document.querySelectorAll('.sort-toggle-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.sort === sort);
+            });
+            const listTitle = document.getElementById('list-title');
+            if (listTitle) {
+                listTitle.innerText = sort === 'hot' ? 'HOT / 最熱門' : 'LATEST / 最新討論';
+            }
+            filterAndRender();
+        }
+
+        let lymetixPredictionData = null;
+
+        function fetchLymetixPrediction(callback) {
+            if (currentBoard === '財經版' || currentBoard === '財經') {
+                fetch('/api/lymetix_prediction')
+                    .then(res => res.ok ? res.json() : null)
+                    .then(data => {
+                        if (data && !data.error) {
+                            lymetixPredictionData = data;
+                        }
+                        if (callback) callback();
+                    })
+                    .catch(err => {
+                        console.error("Failed to fetch Lymetix prediction:", err);
+                        if (callback) callback();
+                    });
+            } else {
+                if (callback) callback();
+            }
+        }
+
+        function getTargetTradingDate(data) {
+            if (!data) return { full: '', short: '', label: '下一交易日預測' };
+
+            const dataDateStr = data.data_date || data.prediction_date;
+            let explicitTargetDate = (data.tomorrow_prediction && data.tomorrow_prediction.date && data.tomorrow_prediction.date > dataDateStr)
+                ? data.tomorrow_prediction.date
+                : null;
+
+            let d;
+            if (explicitTargetDate) {
+                d = new Date(explicitTargetDate + 'T00:00:00');
+            } else if (dataDateStr) {
+                d = new Date(dataDateStr + 'T00:00:00');
+                d.setDate(d.getDate() + 1);
+            } else {
+                d = new Date();
+            }
+
+            if (isNaN(d.getTime())) {
+                return { full: dataDateStr || '', short: dataDateStr || '', label: '下一交易日預測' };
+            }
+
+            // Weekend logic: Saturday(6) -> Monday(+2), Sunday(0) -> Monday(+1)
+            const day = d.getDay();
+            if (day === 6) {
+                d.setDate(d.getDate() + 2);
+            } else if (day === 0) {
+                d.setDate(d.getDate() + 1);
+            }
+
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const dateNum = String(d.getDate()).padStart(2, '0');
+            const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+            const weekStr = weekdays[d.getDay()];
+
+            const fullStr = `${year}-${month}-${dateNum}`;
+            const shortStr = `${month}/${dateNum} (${weekStr})`;
+
+            return {
+                full: fullStr,
+                short: shortStr,
+                label: `${month}/${dateNum} (${weekStr})`
+            };
+        }
+
+        function drawLymetixSparkline(canvasId, historicalPrices, tomorrowPred, targetInfo) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const rect = canvas.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            const displayW = rect.width || 400;
+            const displayH = rect.height || 130;
+            
+            canvas.width = displayW * dpr;
+            canvas.height = displayH * dpr;
+            ctx.scale(dpr, dpr);
+
+            ctx.clearRect(0, 0, displayW, displayH);
+
+            if (!historicalPrices || historicalPrices.length === 0) return;
+
+            const isDark = document.documentElement.classList.contains('dark-mode');
+
+            const prices = historicalPrices.map(p => p.price);
+            if (tomorrowPred && tomorrowPred.price) {
+                prices.push(tomorrowPred.price);
+            }
+            
+            let minP = Math.min(...prices);
+            let maxP = Math.max(...prices);
+            const range = maxP - minP || 1;
+            minP -= range * 0.08;
+            maxP += range * 0.08;
+            
+            const count = prices.length;
+            const padding = { top: 15, bottom: 20, left: 30, right: 35 };
+            const chartW = displayW - padding.left - padding.right;
+            const chartH = displayH - padding.top - padding.bottom;
+            
+            const getX = i => padding.left + (i / (count - 1)) * chartW;
+            const getY = p => padding.top + chartH - ((p - minP) / (maxP - minP)) * chartH;
+            
+            // Grid line
+            ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.06)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(padding.left, padding.top);
+            ctx.lineTo(displayW - padding.right, padding.top);
+            ctx.moveTo(padding.left, padding.top + chartH);
+            ctx.lineTo(displayW - padding.right, padding.top + chartH);
+            ctx.stroke();
+
+            // Historical path
+            const histCount = historicalPrices.length;
+            const lineColor = isDark ? '#81B2D1' : '#3A7CA5';
+            ctx.beginPath();
+            for (let i = 0; i < histCount; i++) {
+                const x = getX(i);
+                const y = getY(historicalPrices[i].price);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = lineColor;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Area fill under historical curve
+            const grad = ctx.createLinearGradient(0, padding.top, 0, padding.top + chartH);
+            grad.addColorStop(0, isDark ? 'rgba(129, 178, 209, 0.25)' : 'rgba(58, 124, 165, 0.18)');
+            grad.addColorStop(1, 'rgba(58, 124, 165, 0.0)');
+            ctx.lineTo(getX(histCount - 1), padding.top + chartH);
+            ctx.lineTo(getX(0), padding.top + chartH);
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // Prediction point and connection
+            if (tomorrowPred && tomorrowPred.price) {
+                const xPrev = getX(histCount - 1);
+                const yPrev = getY(historicalPrices[histCount - 1].price);
+                const xPred = getX(histCount);
+                const yPred = getY(tomorrowPred.price);
+
+                // Dashed prediction line
+                ctx.beginPath();
+                ctx.setLineDash([4, 4]);
+                ctx.moveTo(xPrev, yPrev);
+                ctx.lineTo(xPred, yPred);
+                ctx.strokeStyle = '#e8913a';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Forecast point dot
+                ctx.beginPath();
+                ctx.arc(xPred, yPred, 4.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#e8913a';
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = isDark ? '#1e293b' : '#ffffff';
+                ctx.stroke();
+
+                // Forecast price tag
+                ctx.font = 'bold 10px Inter, sans-serif';
+                ctx.fillStyle = '#e8913a';
+                ctx.textAlign = 'center';
+                const tagText = (targetInfo && targetInfo.short) ? `${targetInfo.short} $${Number(tomorrowPred.price).toFixed(1)}` : `$${Number(tomorrowPred.price).toFixed(1)}`;
+                ctx.fillText(tagText, xPred, yPred - 8);
+            }
+        }
+
+        function renderLymetixCardHtml(data) {
+            if (!data) return '';
+            const pred = data.prediction || '觀望';
+            const conf = data.confidence ? (data.confidence * 100).toFixed(1) : 0;
+            const targetInfo = getTargetTradingDate(data);
+            
+            let signalBgStyle = 'background: rgba(58, 124, 165, 0.12); color: var(--Primary);';
+            let signalTextColor = 'color: var(--Primary);';
+            let signalIcon = 'trending_flat';
+            
+            if (pred.includes('漲')) {
+                signalBgStyle = 'background: rgba(239, 68, 68, 0.12); color: #ef4444;';
+                signalTextColor = 'color: #ef4444;';
+                signalIcon = 'trending_up';
+            } else if (pred.includes('跌')) {
+                signalBgStyle = 'background: rgba(34, 197, 94, 0.12); color: #16a34a;';
+                signalTextColor = 'color: #16a34a;';
+                signalIcon = 'trending_down';
+            }
+
+            const pDown = data.probabilities ? ((data.probabilities['跌'] || 0) * 100).toFixed(1) : 0;
+            const pHold = data.probabilities ? ((data.probabilities['觀望'] || 0) * 100).toFixed(1) : 0;
+            const pUp = data.probabilities ? ((data.probabilities['漲'] || 0) * 100).toFixed(1) : 0;
+            const tomorrowPrice = data.tomorrow_prediction ? data.tomorrow_prediction.price : null;
+
+            return `
+                <div class="card p-6 transition-all mb-6">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-[var(--Nav-Border)]">
+                        <div class="flex items-center gap-2.5">
+                            <img src="/static/logo_lymetix.png" alt="Lymetix AI" class="h-7 w-auto object-contain rounded-md" />
+                            <span class="font-bold text-base tracking-wide flex items-center gap-1.5" style="color: var(--Text);">
+                                Lymetix AI <span class="text-[var(--Primary)]">台積電</span>股價預測
+                            </span>
+                            <span class="text-xs font-semibold text-[var(--Text-Muted)] flex items-center gap-2 ml-1 flex-wrap">
+                                <span class="flex items-center gap-1">
+                                    <span class="material-symbols-outlined text-sm">schedule</span>
+                                    資料收盤：${data.data_date || ''}
+                                </span>
+                                <span class="px-2.5 py-0.5 rounded-full font-bold border" style="background: var(--Badge-Pinned-Bg); color: var(--Primary); border-color: var(--Nav-Border);">
+                                    預測交易日：${targetInfo.full} ${targetInfo.short ? targetInfo.short.split(' ')[1] || '' : ''}
+                                </span>
+                            </span>
+                        </div>
+                        ${data.high_confidence ? `
+                            <span class="text-xs px-2.5 py-1 rounded-full font-medium flex items-center gap-1 border border-emerald-500/20" style="background: rgba(34, 197, 94, 0.12); color: #16a34a;">
+                                <span class="material-symbols-outlined text-sm">verified</span> 高信心度 (${conf}%)
+                            </span>` : `
+                            <span class="text-xs px-2.5 py-1 rounded-full font-medium text-[var(--Text-Muted)]" style="background: var(--Badge-Normal-Bg);">
+                                信心度：${conf}%
+                            </span>`
+                        }
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+                        <div class="md:col-span-5 space-y-4">
+                            <div class="flex items-center gap-3">
+                                <div class="p-3 rounded-2xl flex items-center justify-center" style="${signalBgStyle}">
+                                    <span class="material-symbols-outlined text-3xl">${signalIcon}</span>
+                                </div>
+                                <div>
+                                    <div class="text-xs text-[var(--Text-Muted)] font-semibold uppercase tracking-wider">AI 趨勢評估 (${targetInfo.short})</div>
+                                    <div class="text-2xl font-black flex items-center gap-2" style="${signalTextColor}">
+                                        ${pred}
+                                        <span class="text-sm font-normal text-[var(--Text-Muted)]">(${conf}%)</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3 pt-1">
+                                <div class="p-3 rounded-xl border" style="background: var(--Badge-Normal-Bg); border-color: var(--Nav-Border);">
+                                    <div class="text-xs text-[var(--Text-Muted)] font-medium mb-1">最新收盤價 (${data.data_date || ''})</div>
+                                    <div class="text-lg font-bold" style="color: var(--Text);">$${Number(data.latest_close).toLocaleString('zh-TW', {minimumFractionDigits: 1, maximumFractionDigits: 1})}</div>
+                                </div>
+                                <div class="p-3 rounded-xl border" style="background: var(--Badge-Pinned-Bg); border-color: var(--Nav-Border);">
+                                    <div class="text-xs font-medium mb-1" style="color: var(--Primary);">預測目標 (${targetInfo.short})</div>
+                                    <div class="text-lg font-bold" style="color: var(--Primary);">$${tomorrowPrice ? Number(tomorrowPrice).toLocaleString('zh-TW', {minimumFractionDigits: 1, maximumFractionDigits: 1}) : 'N/A'}</div>
+                                </div>
+                            </div>
+
+                            ${data.tomorrow_prediction ? `
+                                <div class="text-xs text-[var(--Text-Muted)] px-1 flex items-center justify-between">
+                                    <span>預測區間 (${targetInfo.short})：</span>
+                                    <span class="font-mono font-medium" style="color: var(--Text);">
+                                        $${Number(data.tomorrow_prediction.lower_limit).toFixed(1)} ~ $${Number(data.tomorrow_prediction.upper_limit).toFixed(1)}
+                                    </span>
+                                </div>` : ''
+                            }
+                        </div>
+
+                        <div class="md:col-span-7 flex flex-col justify-center">
+                            <div class="flex items-center justify-between text-xs text-[var(--Text-Muted)] font-medium mb-2">
+                                <span>近 15 日歷史價位與 ${targetInfo.short} 預測</span>
+                                <span class="flex items-center gap-3">
+                                    <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background: var(--Primary);"></span> 歷史</span>
+                                    <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full bg-[#e8913a]"></span> 預測 (${targetInfo.short})</span>
+                                </span>
+                            </div>
+                            <div class="w-full rounded-xl p-2 border" style="background: var(--Badge-Normal-Bg); border-color: var(--Nav-Border);">
+                                <canvas id="lymetix-sparkline" class="w-full h-32"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-5 pt-4 border-t border-[var(--Nav-Border)] space-y-1.5">
+                        <div class="flex justify-between items-center text-xs font-semibold text-[var(--Text-Muted)]">
+                            <span>機率分佈</span>
+                            <div class="flex gap-4 font-mono">
+                                <span style="color: #16a34a;">跌 ${pDown}%</span>
+                                <span style="color: var(--Primary);">觀望 ${pHold}%</span>
+                                <span style="color: #ef4444;">漲 ${pUp}%</span>
+                            </div>
+                        </div>
+                        <div class="w-full h-2.5 rounded-full overflow-hidden flex" style="background: var(--Badge-Normal-Bg);">
+                            <div style="width: ${pDown}%; background-color: #22c55e;" title="跌: ${pDown}%"></div>
+                            <div style="width: ${pHold}%; background-color: var(--Primary);" title="觀望: ${pHold}%"></div>
+                            <div style="width: ${pUp}%; background-color: #ef4444;" title="漲: ${pUp}%"></div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function filterAndRender() {
+            const searchTerm = searchInput.value.toLowerCase().trim();
+
+            let filtered = allArticlesData.filter(article => {
+                if (searchTerm === '') return true;
+                return article.title.toLowerCase().includes(searchTerm) ||
+                    article.author.toLowerCase().includes(searchTerm) ||
+                    article.id.toString().includes(searchTerm) ||
+                    (article.hashtags && article.hashtags.some(t => t.toLowerCase().includes(searchTerm)));
+            });
+
+            if (filtered.length > 0) {
+                renderHeroCard(filtered[0]);
+                renderArticlesList(filtered.slice(1));
+            } else {
+                heroSection.innerHTML = '';
+                renderArticlesList([]);
+            }
+        }
+
+        function renderFinanceHeroCard() {
+            heroSection.innerHTML = `
+                <div class="card p-6 md:p-8 relative overflow-hidden border border-[var(--Nav-Border)] transition-all mb-6">
+                    <div class="absolute right-0 top-0 bottom-0 w-full md:w-2/3 pointer-events-none opacity-25 dark:opacity-30 flex items-center justify-end overflow-hidden">
+                        <svg class="w-full h-full max-h-60" viewBox="0 0 600 200" preserveAspectRatio="none" fill="none">
+                            <defs>
+                                <linearGradient id="trendGradJS" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="var(--Primary)" stop-opacity="0.45"/>
+                                    <stop offset="100%" stop-color="var(--Primary)" stop-opacity="0"/>
+                                </linearGradient>
+                            </defs>
+                            <!-- Grid Lines -->
+                            <line x1="0" y1="40" x2="600" y2="40" stroke="var(--Text-Muted)" stroke-opacity="0.2" stroke-dasharray="4 4"/>
+                            <line x1="0" y1="100" x2="600" y2="100" stroke="var(--Text-Muted)" stroke-opacity="0.2" stroke-dasharray="4 4"/>
+                            <line x1="0" y1="160" x2="600" y2="160" stroke="var(--Text-Muted)" stroke-opacity="0.2" stroke-dasharray="4 4"/>
+                            
+                            <!-- Candlestick Accents -->
+                            <line x1="210" y1="110" x2="210" y2="155" stroke="var(--Text-Muted)" stroke-opacity="0.25" stroke-width="1"/>
+                            <rect x="207" y="120" width="6" height="20" fill="rgba(34, 197, 94, 0.25)"/>
+                            <line x1="410" y1="25" x2="410" y2="65" stroke="var(--Text-Muted)" stroke-opacity="0.25" stroke-width="1"/>
+                            <rect x="407" y="32" width="6" height="22" fill="rgba(239, 68, 68, 0.25)"/>
+
+                            <!-- Moving Average Line -->
+                            <path d="M 0,160 L 70,145 L 130,130 L 200,110 L 270,95 L 340,75 L 420,60 L 500,45 L 600,25" stroke="var(--Primary)" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="6 4"/>
+
+                            <!-- Sharp Trend Area Fill -->
+                            <path d="M 0,175 L 50,140 L 90,165 L 150,90 L 210,135 L 270,60 L 330,105 L 410,40 L 480,75 L 540,25 L 600,10 L 600,200 L 0,200 Z" fill="url(#trendGradJS)"/>
+                            
+                            <!-- Sharp Main Trend Line -->
+                            <path d="M 0,175 L 50,140 L 90,165 L 150,90 L 210,135 L 270,60 L 330,105 L 410,40 L 480,75 L 540,25 L 600,10" stroke="var(--Primary)" stroke-width="3" stroke-linejoin="miter" stroke-miterlimit="5"/>
+
+                            <!-- Peak Diamond Markers -->
+                            <rect x="146" y="86" width="8" height="8" transform="rotate(45 150 90)" fill="var(--Primary)"/>
+                            <rect x="266" y="56" width="8" height="8" transform="rotate(45 270 60)" fill="var(--Primary)"/>
+                            <rect x="406" y="36" width="8" height="8" transform="rotate(45 410 40)" fill="#e8913a"/>
+                            <rect x="536" y="21" width="8" height="8" transform="rotate(45 540 25)" fill="#ef4444"/>
+                            <circle cx="600" cy="10" r="5" fill="#ef4444"/>
+                        </svg>
+                    </div>
+
+                    <div class="relative z-10 max-w-2xl space-y-4">
+                        <div class="flex items-center gap-2">
+                            <span class="badge-official">
+                                <span class="material-symbols-outlined text-base">monitoring</span>
+                                財經專題版塊
+                            </span>
+                            <span class="text-xs font-bold px-2.5 py-0.5 rounded-full" style="background: var(--Badge-Pinned-Bg); color: var(--Primary);">
+                                版面簡介
+                            </span>
+                        </div>
+
+                        <h1 class="text-2xl md:text-3xl font-black tracking-tight" style="color: var(--Text);">
+                            財經觀點與台股動態
+                        </h1>
+
+                        <p class="text-sm md:text-base leading-relaxed" style="color: var(--Text-Muted);">
+                            本版面由主要作者 <strong style="color: var(--Text); font-weight: 700;">Pibo</strong> 主筆，專注於分析台股市場（含台積電個股脈絡）、產業趨勢及總體經濟相關重要議題。
+                        </p>
+
+                        <div class="flex flex-wrap items-center gap-4 pt-2">
+                            <div class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl border" style="background: var(--Badge-Normal-Bg); border-color: var(--Nav-Border);">
+                                <div class="w-7 h-7 rounded-full flex items-center justify-center font-black text-xs text-white" style="background: var(--Primary);">
+                                    P
+                                </div>
+                                <div class="flex flex-col">
+                                    <span class="text-xs font-bold" style="color: var(--Text);">主筆作者：Pibo</span>
+                                    <span class="text-[10px]" style="color: var(--Text-Muted);">台股與經濟專題</span>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[11px] px-2 py-1 rounded-md border" style="background: var(--Card-Bg); border-color: var(--Nav-Border); color: var(--Text-Muted);">#台股分析</span>
+                                <span class="text-[11px] px-2 py-1 rounded-md border" style="background: var(--Card-Bg); border-color: var(--Nav-Border); color: var(--Text-Muted);">#總體經濟</span>
+                                <span class="text-[11px] px-2 py-1 rounded-md border" style="background: var(--Card-Bg); border-color: var(--Nav-Border); color: var(--Text-Muted);">#產業動態</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderHeroCard(article) {
+            if (currentBoard === '財經版' || currentBoard === '財經') {
+                renderFinanceHeroCard();
+                return;
+            }
+            const likes = article.likes || [];
+            const commentCount = article.comments ? article.comments.reduce((sum, c) => sum + 1 + (c.replies ? c.replies.length : 0), 0) : 0;
+            const isLiked = window.current_user && likes.includes(window.current_user);
+
+            const hasImage = article.imgs && article.imgs.length > 0;
+            const hasYouTube = article.yt_id;
+
+            let mediaHtml = '';
+            if (hasImage) {
+                mediaHtml = `<img src="${article.imgs[0]}" class="hero-image" onerror="this.parentElement.style.display='none'">`;
+            } else if (hasYouTube) {
+                mediaHtml = `<img src="https://img.youtube.com/vi/${article.yt_id}/maxresdefault.jpg" class="hero-image" onerror="this.src='https://img.youtube.com/vi/${article.yt_id}/hqdefault.jpg'">`;
+            } else {
+                mediaHtml = `<div class="hero-image" style="background: linear-gradient(135deg, var(--Primary), var(--Secondary)); display: flex; align-items: center; justify-content: center;">
+                    <span class="material-symbols-outlined" style="font-size: 4rem; color: rgba(255,255,255,0.3);">article</span>
+                </div>`;
+            }
+
+            const heroPollHtml = article.poll ? (() => {
+                const totalVotes = article.poll.options.reduce((sum, opt) => sum + (opt.votes ? opt.votes.length : 0), 0);
+                if (totalVotes === 0 || article.poll.options.length < 2) return '';
+                const v0 = article.poll.options[0].votes ? article.poll.options[0].votes.length : 0;
+                const v1 = article.poll.options[1].votes ? article.poll.options[1].votes.length : 0;
+                const pct0 = totalVotes > 0 ? Math.round((v0 / totalVotes) * 100) : 50;
+                const pct1 = 100 - pct0;
+                return `
+                    <div style="margin-top: 0.75rem;">
+                        <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: rgba(255,255,255,0.7); margin-bottom: 4px;">
+                            <span style="font-weight: 600;">${article.poll.options[0].text} ${pct0}%</span>
+                            <span style="font-weight: 600;">${article.poll.options[1].text} ${pct1}%</span>
+                        </div>
+                        <div style="width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.2); overflow: hidden; display: flex;">
+                            <div style="height: 100%; width: ${pct0}%; background: #fff; border-radius: 999px; opacity: 0.9;"></div>
+                            <div style="height: 100%; width: ${pct1}%; background: rgba(255,255,255,0.45); border-radius: 999px;"></div>
+                        </div>
+                    </div>
+                `;
+            })() : '';
+
+            const heroBtnsHtml = `
+                <div class="hero-btns" onclick="event.stopPropagation()">
+                    ${article.poll ? `<a href="/forum_article/${article.id}" class="hero-btn hero-btn-primary"><span class="material-symbols-outlined" style="font-size:18px">poll</span>立即投票</a>` : ''}
+                    <a href="/forum_article/${article.id}" class="hero-btn hero-btn-secondary"><span class="material-symbols-outlined" style="font-size:18px">arrow_forward</span>閱讀議題</a>
+                </div>`;
+
+            heroSection.innerHTML = `
+                <div class="hero-card" onclick="window.location.href='/forum_article/${article.id}'">
+                    ${mediaHtml}
+                    <div class="hero-overlay">
+                        <h2 class="hero-title">${article.title}</h2>
+                        <p class="hero-excerpt">${renderPreview(article.content)}</p>
+                        <div class="hero-meta">
+                            <span>
+                                <span class="material-symbols-outlined">visibility</span>${article.views || 0}
+                            </span>
+                            <span>
+                                <span class="material-symbols-outlined" style="font-variation-settings: 'FILL' ${isLiked ? 1 : 0}">favorite</span>${likes.length}
+                            </span>
+                            <span>
+                                <span class="material-symbols-outlined">chat_bubble</span>${commentCount}
+                            </span>
+                            ${article.pinned ? '<span><span class="material-symbols-outlined">push_pin</span>置頂</span>' : ''}
+                            ${article.poll ? '<span><span class="material-symbols-outlined">poll</span>投票</span>' : ''}
+                        </div>
+                        ${heroPollHtml}
+                        ${heroBtnsHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderPollBar(poll) {
+            if (!poll || !poll.options || poll.options.length < 2) return '';
+
+            const totalVotes = poll.options.reduce((sum, opt) => sum + (opt.votes ? opt.votes.length : 0), 0);
+            if (totalVotes === 0) return '';
+
+            const COLORS = ['#3A7CA5', '#81B2D1', '#E8913A', '#4CAF50', '#9C27B0', '#E74C3C', '#607D8B', '#FF9800'];
+
+            if (poll.options.length === 2) {
+                const v0 = poll.options[0].votes ? poll.options[0].votes.length : 0;
+                const v1 = poll.options[1].votes ? poll.options[1].votes.length : 0;
+                const pct0 = totalVotes > 0 ? Math.round((v0 / totalVotes) * 100) : 50;
+                const pct1 = 100 - pct0;
+
+                return `
+                    <div class="poll-bar-wrap">
+                        <div class="poll-bar-labels">
+                            <span class="poll-label-left">${poll.options[0].text} ${pct0}%</span>
+                            <span class="poll-label-right">${poll.options[1].text} ${pct1}%</span>
+                        </div>
+                        <div class="poll-bar-track">
+                            <div class="poll-bar-fill poll-bar-fill-option-0" style="width: ${pct0}%"></div>
+                            <div class="poll-bar-fill poll-bar-fill-option-1" style="width: ${pct1}%"></div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            let segmentsHtml = poll.options.map((opt, i) => {
+                const v = opt.votes ? opt.votes.length : 0;
+                const pct = totalVotes > 0 ? (v / totalVotes) * 100 : 0;
+                const color = COLORS[i % COLORS.length];
+                return `<div class="poll-bar-multi-seg" style="width: ${pct}%; background: ${color};"></div>`;
+            }).join('');
+
+            let labelsHtml = poll.options.map((opt, i) => {
+                const v = opt.votes ? opt.votes.length : 0;
+                const pct = totalVotes > 0 ? Math.round((v / totalVotes) * 100) : 0;
+                const color = COLORS[i % COLORS.length];
+                return `<span><span class="poll-bar-dot" style="background: ${color};"></span>${opt.text} ${pct}%</span>`;
+            }).join('');
+
+            return `
+                <div class="poll-bar-wrap">
+                    <div class="poll-bar-multi">${segmentsHtml}</div>
+                    <div class="poll-bar-multi-labels">${labelsHtml}</div>
+                </div>
+            `;
+        }
+
+        function renderArticlesList(articles, append = false) {
+            if (!append) {
+                moreNewsContainer.innerHTML = '';
+                if ((currentBoard === '財經版' || currentBoard === '財經') && lymetixPredictionData) {
+                    moreNewsContainer.innerHTML = renderLymetixCardHtml(lymetixPredictionData);
+                    setTimeout(() => {
+                        const targetInfo = getTargetTradingDate(lymetixPredictionData);
+                        drawLymetixSparkline('lymetix-sparkline', lymetixPredictionData.historical_prices, lymetixPredictionData.tomorrow_prediction, targetInfo);
+                    }, 50);
+                }
+            }
+
+            const hasLymetixCard = (!append && (currentBoard === '財經版' || currentBoard === '財經') && lymetixPredictionData);
+
+            if (articles.length === 0 && !hasLymetixCard) {
+                if (!append) noResults.classList.remove('hidden');
+                return;
+            }
+            noResults.classList.add('hidden');
+
+            articles.forEach((article) => {
+                if (document.getElementById(`article-card-${article.id}`)) return;
+                const isOfficialAuthor = isOfficial(article.author);
+                const badgeHtml = isOfficialAuthor
+                    ? `<span class="badge-official"><span class="material-symbols-outlined">verified</span>官方</span>`
+                    : '';
+
+                const hashtagsHtml = (article.hashtags || []).map(tag =>
+                    `<span class="text-[10px] bg-[var(--Badge-Normal-Bg)] text-[var(--Text-Muted)] px-1.5 py-0.5 rounded-md mr-1 border border-[var(--Nav-Border)]">#${tag}</span>`
+                ).join('');
+
+                const pollBadge = article.poll
+                    ? `<span class="text-[10px] bg-amber-500/10 text-amber-600 px-1.5 py-0.5 rounded-md mr-1 border border-amber-500/20 inline-flex items-center gap-0.5 font-bold"><span class="material-symbols-outlined text-[10px]">poll</span>投票</span>`
+                    : '';
+                const hasNewsQuote = article.news_quote && (Array.isArray(article.news_quote) ? article.news_quote.length > 0 : true);
+                const newsBadge = hasNewsQuote
+                    ? `<span class="text-[10px] bg-green-500/10 text-green-600 px-1.5 py-0.5 rounded-md mr-1 border border-green-500/20 inline-flex items-center gap-0.5 font-bold"><span class="material-symbols-outlined text-[10px]">newspaper</span>新聞</span>`
+                    : '';
+
+                const likes = article.likes || [];
+                const isLiked = window.current_user && likes.includes(window.current_user);
+
+                const articleHtml = (() => {
+                    const hasImg = article.imgs && article.imgs.length > 0;
+                    const hasYT = article.yt_id;
+
+                    const contentBody = `
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center space-x-2">
+                                <div class="w-8 h-8 rounded-full bg-[var(--Badge-Pinned-Bg)] flex items-center justify-center text-[var(--Primary)] font-bold text-sm">
+                                    ${article.author[0]}
+                                </div>
+                                <div class="flex flex-col">
+                                    <div class="flex items-center gap-1">
+                                        <span class="text-sm font-bold text-main">${article.author}</span>
+                                        ${badgeHtml}
+                                    </div>
+                                    <span class="text-[10px] text-gray-400">ID: #${article.id} • ${article.date}</span>
+                                </div>
+                            </div>
+                            ${article.pinned ? '<span class="material-symbols-outlined text-[var(--Primary)] text-sm">push_pin</span>' : ''}
+                        </div>
+                        <h3 class="text-lg md:text-xl font-bold text-main mb-2 hover:text-[var(--Secondary)] transition-colors">${article.title}</h3>
+                        <p class="text-sm text-[var(--Text-Muted)] mb-3 line-clamp-2 leading-relaxed">
+                            ${renderPreview(article.content)}
+                        </p>
+                        <div class="flex flex-wrap gap-1 mb-3 items-center">
+                            ${hashtagsHtml}
+                            ${pollBadge}
+                            ${newsBadge}
+                        </div>
+                        ${article.poll ? renderPollBar(article.poll) : ''}
+                    `;
+
+                    const thumbSrc = hasImg
+                        ? article.imgs[0]
+                        : `https://img.youtube.com/vi/${article.yt_id}/maxresdefault.jpg`;
+                    const thumbOnError = hasImg
+                        ? "this.src='static/no_img.png'"
+                        : `this.src='https://img.youtube.com/vi/${article.yt_id}/hqdefault.jpg'`;
+
+                    const hasThumb = hasImg || hasYT;
+                    const thumbHtml = hasThumb
+                        ? `<div class="w-24 h-24 md:w-28 md:h-28 flex-shrink-0 overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-800">
+                             <img src="${thumbSrc}" class="w-full h-full object-cover" onerror="${thumbOnError}" alt="">
+                           </div>`
+                        : '';
+
+                    const innerLayout = hasThumb
+                        ? `<div class="flex gap-4 p-4 md:p-6 pb-2">
+                               <div class="flex-1 min-w-0">${contentBody}</div>
+                               ${thumbHtml}
+                           </div>`
+                        : `<div class="p-4 md:p-6 pb-2">${contentBody}</div>`;
+
+                    return `
+                    <div id="article-card-${article.id}" class="card p-0 mb-6 overflow-hidden hover:border-[var(--Primary)] transition-all cursor-pointer"
+                         onclick="window.location.href='/forum_article/${article.id}'">
+                        ${innerLayout}
+                        <div class="px-4 py-3 bg-[var(--Interaction-Bg)] border-t border-[var(--Nav-Border)] flex items-center justify-between" onclick="event.stopPropagation()">
+                            <div class="flex items-center space-x-6">
+                                <span class="flex items-center text-xs text-gray-400" title="觀看數">
+                                    <span class="material-symbols-outlined text-[18px] mr-1">visibility</span>${article.views || 0}
+                                </span>
+                                <button onclick="toggleLike('${article.id}', this)" class="flex items-center text-xs ${isLiked ? 'text-red-500' : 'text-gray-400'} hover:text-red-500 transition-colors">
+                                    <span class="material-symbols-outlined text-[18px] mr-1" style="font-variation-settings: 'FILL' ${isLiked ? 1 : 0}">favorite</span>
+                                    <span class="like-count">${likes.length}</span>
+                                </button>
+                            </div>
+                            <button onclick="shareArticle('${article.id}', '${article.title.replace(/'/g, "\\'")}')" class="flex items-center text-xs text-gray-400 hover:text-[var(--Secondary)] transition-colors">
+                                <span class="material-symbols-outlined text-[18px] mr-1">share</span>分享
+                            </button>
+                        </div>
+                    </div>
+                    `;
+                })();
+                moreNewsContainer.insertAdjacentHTML('beforeend', articleHtml);
+            });
+        }
+
+
+        async function toggleLike(articleId, btn) {
+            if (!window.current_user) {
+                alert('請先登入才能按愛心！');
+                window.location.href = `/login_page?next=${window.location.pathname}`;
+                return;
+            }
+
+            try {
+                const response = await fetch('/toggle_like', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ article_id: articleId })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    const icon = btn.querySelector('.material-symbols-outlined');
+                    const count = btn.querySelector('.like-count');
+
+                    count.textContent = result.count;
+                    if (result.liked) {
+                        btn.classList.add('text-red-500');
+                        btn.classList.remove('text-gray-400');
+                        icon.style.fontVariationSettings = "'FILL' 1";
+                    } else {
+                        btn.classList.remove('text-red-500');
+                        btn.classList.add('text-gray-400');
+                        icon.style.fontVariationSettings = "'FILL' 0";
+                    }
+                }
+            } catch (err) { console.error(err); }
+        }
+
+        function shareArticle(id, title) {
+            const url = `${window.location.origin}/forum_article/${id}`;
+            const shareData = {
+                title: title,
+                text: '我在數無論壇發現了一篇有趣的貼文！',
+                url: url
+            };
+
+            if (navigator.share) {
+                navigator.share(shareData).catch(err => console.log(err));
+            } else {
+                navigator.clipboard.writeText(url);
+                alert('已將文章連結複製到剪貼簿！');
+            }
+        }
+
+        searchInput.addEventListener('input', () => {
+            filterAndRender();
+        });
+
+        window.addEventListener('scroll', () => {
+            if ((window.innerHeight + window.scrollY) >= document.body.offsetHeight - 500) {
+                get_all_articles();
+            }
+        });
+
+        if (currentBatch === 0) {
+            get_all_articles();
+        } else {
+            // Already initialized via SSR
+            if (currentBoard === '財經版' || currentBoard === '財經') {
+                renderFinanceHeroCard();
+                fetchLymetixPrediction(() => {
+                    renderArticlesList(allArticlesData);
+                });
+            } else {
+                if (allArticlesData.length > 0) {
+                    renderHeroCard(allArticlesData[0]);
+                    renderArticlesList(allArticlesData.slice(1));
+                } else {
+                    heroSection.innerHTML = '';
+                    renderArticlesList([]);
+                }
+            }
+        }
+    </script>
+</body>
+
+</html>

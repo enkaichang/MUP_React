@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html class="light" lang="zh-Hant">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>{% if article %}{{ article.title }} - 數無論壇{% else %}數無論壇 | 文章詳情{% endif %}</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap"
+        rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+        rel="stylesheet" />
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="icon" href="/static/favicon.ico">
+    {% if article %}
+    <meta property="og:title" content="{{ article.title }}">
+    <meta property="og:description" content="{{ article.content | striptags | replace('\n', ' ') | replace('\r', ' ') | truncate(150, True, '...') }}">
+    {% if article.imgs and article.imgs[0] %}
+        {% if article.imgs[0].startswith('http://') or article.imgs[0].startswith('https://') %}
+    <meta property="og:image" content="{{ article.imgs[0] }}">
+        {% else %}
+    <meta property="og:image" content="{{ request.url_root.rstrip('/') }}{{ article.imgs[0] if article.imgs[0].startswith('/') else '/' + article.imgs[0] }}">
+        {% endif %}
+    {% else %}
+    <meta property="og:image" content="">
+    {% endif %}
+    <meta property="og:type" content="article">
+    {% endif %}
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    fontFamily: {
+                        'display': ['Playfair Display', 'Noto Serif TC', 'Songti TC', 'PMingLiU', 'serif'],
+                        'body': ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+
+    </script>
+    <style>
+        body {
+            background-color: var(--background);
+            color: var(--on-background);
+        }
+
+        .dark {
+            color-scheme: dark;
+        }
+    </style>
+</head>
+
+<body class="font-body antialiased">
+    <!-- 導航欄 (Nav) - 保持原樣 -->
+    <nav id="navbar" class="fixed z-[100] w-full flex items-center justify-center"></nav>
+    <script src="/static/nav.js"></script>
+    <script src="/static/login.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script>
+        // 設定 Marked
+        marked.setOptions({
+            breaks: true,
+            gfm: true
+        });
+
+        function renderMarkdown(md) {
+            if (!md) return "";
+            let trimmed = md.trim();
+            if (trimmed.startsWith('<p>') || trimmed.startsWith('<div>') || trimmed.startsWith('<h') || trimmed.startsWith('<table') || trimmed.startsWith('<ul') || trimmed.startsWith('<ol')) {
+                return md;
+            }
+            // 處理自訂的 @[youtube](id) 語法
+            let html = md.replace(/@\[youtube\]\(([^)]+)\)/g, (match, videoId) => {
+                return `\n\n<div class="video-container"><iframe width="560" height="315" src="https://www.youtube-nocookie.com/embed/${videoId}" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>\n\n`;
+            });
+            return marked.parse(html);
+        }
+
+        function formatArticleTables(container) {
+            if (!container) return;
+            const tables = container.querySelectorAll('table');
+            tables.forEach(table => {
+                table.classList.add('article-table');
+                if (!table.parentElement.classList.contains('table-wrapper')) {
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'table-wrapper';
+                    table.parentNode.insertBefore(wrapper, table);
+                    wrapper.appendChild(table);
+                }
+            });
+        }
+
+        add_navbar([
+            { href: '/forum_home', text: '論壇' },
+            { href: '/debate_lobby', text: '辯論大廳' },
+        ]);
+    </script>
+
+    <main class="pt-28 md:pt-32 pb-20 px-4 md:px-6 max-w-[1400px] mx-auto">
+        <!-- 兩欄布局：左側文章 + 右側側邊欄 -->
+        <div class="grid lg:grid-cols-12 gap-8">
+            <!-- 文章主體區 (左側 8/12) -->
+            <article class="lg:col-span-8 space-y-8 px-4 md:px-8 border-[var(--Card-Border)] border-r border-l">
+                <!-- 文章標籤與元數據 -->
+                <div class="flex items-center space-x-3 mb-6">
+                    <span id="article-tag"
+                        class="text-xs bg-[var(--Primary-10)] text-[var(--Primary)] px-2.5 py-1 rounded-full font-bold uppercase tracking-widest inline-block min-h-[1.5rem]">
+                        {% if article and article.hashtags %}
+                            {{ article.hashtags|join(' ') }}
+                        {% else %}
+                            <span class="block skeleton w-12 h-2 rounded-full"></span>
+                        {% endif %}
+                    </span>
+                    <span id="article-date" class="text-xs text-[var(--Text-Muted)]">
+                        {% if article %}
+                            發布於 {{ article.date }}
+                        {% else %}
+                            <span class="inline-block skeleton w-32 h-3 rounded"></span>
+                        {% endif %}
+                    </span>
+                </div>
+
+                <!-- 文章標題 -->
+                <h1 id="article-title"
+                    class="font-display text-2xl md:text-4xl lg:text-5xl font-bold text-[var(--Text)] mb-6 md:mb-8 leading-tight pb-4 border-b border-[var(--Card-Border)] break-all">
+                    {% if article %}
+                        {{ article.title }}
+                    {% else %}
+                        <span class="block skeleton w-3/4 h-10 rounded"></span>
+                    {% endif %}
+                </h1>
+
+                <!-- 作者資訊 -->
+                <div id="author-info"
+                    class="flex items-center space-x-4 my-2 py-4 border-[var(--Card-Border)] rounded-xl"
+                    {% if article %}style="cursor:pointer;" onclick="window.location.href='/dashboard/{{ article.user_id or article.author }}'"{% endif %}>
+                    <div id="author-avatar"
+                        class="w-10 h-10 rounded-full bg-[var(--Primary)] text-white font-bold text-lg flex items-center justify-center">
+                        {% if article %}
+                            {{ article.author[0] }}
+                        {% else %}
+                            <div class="skeleton w-full h-full rounded-full"></div>
+                        {% endif %}
+                    </div>
+                    <div>
+                        <div id="author-name" class="font-bold text-[var(--Text)]">
+                            {% if article %}
+                                {{ article.author }}
+                            {% else %}
+                                <span class="block skeleton w-24 h-5 rounded"></span>
+                            {% endif %}
+                        </div>
+                        <div id="article-id" class="text-xs text-[var(--Text-Muted)] uppercase tracking-tighter">
+                            {% if article %}
+                                文章 ID： #{{ article.id }}
+                            {% else %}
+                                <span class="block skeleton w-16 h-3 rounded mt-1"></span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI 摘要區 -->
+                <div id="ai-summary-display"
+                    class="p-4 mb-4 bg-[var(--Primary-30)] border border-[var(--Primary-50)] rounded-2xl {% if not (article and article.ai_summary and article.ai_summary.strip()) %}hidden{% endif %}">
+                    <div class="ai-summary-box">
+                        <div class="flex items-center mb-2">
+                            <span class="font-bold flex items-center text-[var(--Primary)]">
+                                <span class="material-symbols-outlined text-sm mr-1">auto_awesome</span>AI 摘要預覽
+                            </span>
+                        </div>
+                        <p id="summary-text" class="text-[var(--Text-Muted)] leading-relaxed">
+                            {% if article and article.ai_summary and article.ai_summary.strip() %}
+                                {{ article.ai_summary }}
+                            {% else %}
+                                <span class="block skeleton w-full h-20 rounded"></span>
+                            {% endif %}
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 引用外部新聞 -->
+                <div id="news-quote-display" class="mb-6 hidden"></div>
+
+                <!-- 文章內文 -->
+                <div id="article-content"
+                    class="post-content text-base md:text-lg space-y-6 break-all text-[var(--Text)]">
+                    {% if article and article.content %}
+                        {{ article.content }}
+                    {% else %}
+                        <div class="skeleton h-6 w-full"></div>
+                        <div class="skeleton h-6 w-11/12"></div>
+                        <div class="skeleton h-6 w-full"></div>
+                        <div class="skeleton h-6 w-4/5"></div>
+                    {% endif %}
+                </div>
+
+                <!-- 投票區 -->
+                <div id="poll-display" class="my-8 hidden"></div>
+
+                <!-- 文章互動 -->
+                <div
+                    class="mt-12 pt-8 border-[var(--Card-Border)] bg-[var(--Card-Bg)] px-5 py-5 rounded-2xl flex items-center justify-between">
+                    <div class="flex items-center space-x-6">
+                        <button
+                            class="flex items-center space-x-2 text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors">
+                            <span class="material-symbols-outlined">visibility</span>
+                            <span id="views-count" class="text-sm font-bold">
+                                <span class="inline-block skeleton w-8 h-4 rounded"></span>
+                            </span>
+                        </button>
+                        <button id="like-btn" onclick="toggleLike()"
+                            class="flex items-center space-x-2 text-[var(--Text-Muted)] hover:text-[var(--Error)] transition-colors">
+                            <span id="like-icon" class="material-symbols-outlined"
+                                style="font-variation-settings: 'FILL' 0">favorite</span>
+                            <span id="likes-count" class="text-sm font-bold">0</span>
+                        </button>
+                        <button id="share-btn"
+                            class="flex items-center space-x-2 text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors">
+                            <span class="material-symbols-outlined">share</span>
+                            <span class="text-sm font-bold">分享</span>
+                        </button>
+                    </div>
+                </div>
+            </article>
+
+            <!-- 右側側邊欄：相關議題 + 關於此議題 + 推廣卡 -->
+            <aside class="lg:col-span-4 hidden lg:block">
+                <div class="sticky top-32 space-y-6">
+
+                    <!-- 相關議題 -->
+                    <div id="related-section" class="hidden">
+                        <h4 class="text-xs font-bold text-[var(--Primary)] uppercase tracking-widest mb-4">相關議題</h4>
+                        <div class="space-y-4" id="related-issues">
+                            <div class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-3">
+                                <div class="skeleton h-24 w-full rounded-lg"></div>
+                            </div>
+                            <div class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-3">
+                                <div class="skeleton h-24 w-full rounded-lg"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 留言論點分析 -->
+                    <div id="comment-summary-card" class="hidden">
+                        <h4 class="text-xs font-bold text-[var(--Primary)] uppercase tracking-widest mb-4">留言論點分析</h4>
+                        <div class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-4">
+                            <div id="summary-loading" class="flex items-center space-x-2 text-[var(--Text-Muted)]">
+                                <span class="material-symbols-outlined animate-spin text-sm">progress_activity</span>
+                                <span class="text-xs">AI 分析中...</span>
+                            </div>
+                            <div id="summary-error" class="hidden text-xs text-[var(--Text-Muted)] text-center py-4">
+                               暫無法取得論點分析
+                            </div>
+                            <div id="summary-empty" class="hidden text-xs text-[var(--Text-Muted)] text-center py-4">
+                                尚無留言可供分析
+                            </div>
+                            <div id="summary-content" class="hidden"></div>
+                        </div>
+                    </div>
+
+                    <!-- 推廣卡 -->
+                    <div id="promo-card"
+                        class="relative overflow-hidden rounded-2xl bg-[var(--Primary)] p-6 text-white hidden">
+                        <div class="relative z-10">
+                            <h4 class="font-display text-xl md:text-2xl mb-2 text-white">成為數友</h4>
+                            <p class="text-xs mb-4 text-white">解鎖留言及辯論等進階功能。</p>
+                            <button onclick="window.location.href='/member_benefits'"
+                                class="w-full bg-[var(--Card-Bg)] text-[var(--Primary)] font-bold text-xs py-2 rounded-lg hover:bg-[var(--Interaction-Bg)] transition-all">瞭解更多</button>
+                        </div>
+                        <div class="absolute -right-4 -bottom-4 opacity-10">
+                            <span class="material-symbols-outlined text-[120px]"
+                                style="font-variation-settings: 'FILL' 1;">account_balance</span>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        <!-- 評論區塊 (全寬) -->
+        <section class="mt-12 lg:mt-16 space-y-6">
+            <h3 id="comment-count-title"
+                class="text-xs font-bold text-[var(--Text-Muted)] uppercase tracking-[0.2em] mb-4">
+                Comments / 回覆討論 (0)</h3>
+
+            <!-- 發表評論 -->
+            <div id="comment-card"
+                class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-4 md:p-6">
+                <div class="flex items-start space-x-3 md:space-x-4">
+                    <div id="comment-avatar"
+                        class="flex-shrink-0 w-9 h-9 rounded-full bg-[var(--Primary)] text-white font-bold flex items-center justify-center shadow-md">
+                        U</div>
+                    <div class="flex-grow">
+                        <input id="comment-author" type="text" placeholder="你的帳號名稱" disabled
+                            class="comment-input w-full p-3 text-xs md:text-sm mb-2 border-0 bg-[var(--Accent)]">
+                        <textarea id="comment-text" rows="3" placeholder="加入討論..."
+                            class="comment-input w-full p-3 md:p-4 text-xs md:text-sm resize-none"></textarea>
+                        <div class="flex justify-end mt-3">
+                            <button id="submit-comment-btn" onclick="submitComment()" disabled
+                                class="btn-primary text-xs md:text-sm py-2 px-6">發送回覆</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 評論渲染列表 -->
+            <div id="comments-container" class="space-y-6">
+                <div class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-6">
+                    <div class="flex items-start space-x-4">
+                        <div class="w-10 h-10 rounded-full skeleton"></div>
+                        <div class="flex-grow space-y-2">
+                            <div class="h-4 w-24 skeleton"></div>
+                            <div class="h-3 w-full skeleton"></div>
+                            <div class="h-3 w-2/3 skeleton"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-6">
+                    <div class="flex items-start space-x-4">
+                        <div class="w-10 h-10 rounded-full skeleton"></div>
+                        <div class="flex-grow space-y-2">
+                            <div class="h-4 w-24 skeleton"></div>
+                            <div class="h-3 w-full skeleton"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="flex flex-col justify-center px-6 mt-2 mb-20">
+        <div class="max-w-7xl mx-auto w-full pt-20 text-center">
+            <p class="text-[var(--Text-Muted)] text-sm">&copy; 2026 數學無法黨 All rights reserved</p>
+            <div class="mt-4 flex justify-center items-center gap-4">
+                <a href="/about" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">網站由來</a>
+                <span class="text-[var(--Text-Muted)] text-xs">•</span>
+                <a href="/privacy_policy" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">隱私權聲明</a>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const articleId = "{{article_id}}";
+        const INITIAL_ARTICLE_DATA = {{ article | tojson | safe if article else 'null' }};
+        const commentsContainer = document.getElementById("comments-container");
+        const commentCard = document.getElementById("comment-card");
+
+        const OFFICIAL_AUTHORS = [];
+        fetch('/get_official_authors', { method: 'POST' })
+            .then(response => response.json())
+            .then(data => {
+                OFFICIAL_AUTHORS.push(...data);
+            });
+
+        function check_login() {
+            fetch('/get_current_user')
+                .then(r => r.json())
+                .then(data => {
+                    const commentText = document.getElementById("comment-text");
+                    const submitBtn = document.getElementById("submit-comment-btn");
+
+                    if (!data.logged_in) {
+                        const promoCard = document.getElementById("promo-card");
+                        if (promoCard) promoCard.classList.remove('hidden');
+                        commentCard.classList.remove('hidden');
+
+                        commentText.disabled = true;
+                        commentText.placeholder = "請先登入或註冊以發表留言";
+                        commentText.classList.add('bg-[var(--Interaction-Bg)]', 'cursor-not-allowed');
+
+                        submitBtn.innerText = "登入後留言";
+                        submitBtn.classList.remove('btn-primary');
+                        submitBtn.classList.add('bg-[var(--Interaction-Bg)]', 'text-[var(--Text-Muted)]', 'px-6', 'py-2', 'rounded-lg', 'text-sm', 'cursor-pointer', 'hover:bg-[var(--Interaction-Bg)]', 'transition-colors');
+
+                        submitBtn.disabled = false;
+                        submitBtn.onclick = () => window.location.href = `/login_page?next=${window.location.pathname}`;
+                        loadArticle();
+                    } else {
+                        window.current_user = data.username;
+                        loadUserCommentCard(data.username);
+                        loadArticle();
+                    }
+                });
+        }
+        check_login();
+
+        function loadUserCommentCard(username) {
+            document.getElementById('comment-author').value = username;
+            document.getElementById("comment-avatar").textContent = username ? username[0].toUpperCase() : '?';
+            document.getElementById('submit-comment-btn').disabled = false;
+        }
+
+        async function castVote(optionId) {
+            if (!window.current_user) {
+                alert('請先登入才能參與投票！');
+                window.location.href = `/login_page?next=${window.location.pathname}`;
+                return;
+            }
+
+            try {
+                const response = await fetch('/vote_poll', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        article_id: articleId,
+                        option_id: optionId
+                    })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    loadArticle();
+                } else {
+                    alert(result.message || '投票失敗');
+                }
+            } catch (err) {
+                console.error("投票失敗", err);
+                alert("投票失敗，請檢查網路連接");
+            }
+        }
+
+        async function loadArticle() {
+            try {
+                let data;
+                if (INITIAL_ARTICLE_DATA) {
+                    data = INITIAL_ARTICLE_DATA;
+                } else {
+                    const response = await fetch('/get_article_content', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ article_id: articleId })
+                    });
+                    data = await response.json();
+                }
+
+                document.getElementById("article-title").textContent = data.title;
+                document.getElementById("article-date").textContent = "發布於 " + data.date;
+                document.getElementById("author-name").textContent = data.author;
+                document.getElementById("author-info").addEventListener("click", () => {
+                    window.location.href = `/dashboard/${data.user_id || data.author}`;
+                });
+                document.getElementById("author-avatar").textContent = data.author ? data.author[0] : '?';
+                document.getElementById("article-id").textContent = "文章 ID： #" + data.id;
+                const hashtags = data.hashtags.length > 0 ? data.hashtags.toString().split(',').map(tag => tag.trim()).filter(tag => tag).join(' ') : "其他";
+                document.getElementById("article-tag").textContent = hashtags;
+                document.getElementById("article-tag").classList.remove('skeleton');
+                document.getElementById("article-content").innerHTML = renderMarkdown(data.content);
+                formatArticleTables(document.getElementById("article-content"));
+                document.getElementById("views-count").textContent = data.views || '0';
+
+                const likes = data.likes || [];
+                document.getElementById("likes-count").textContent = likes.length;
+                if (window.current_user && likes.includes(window.current_user)) {
+                    document.getElementById("like-icon").style.fontVariationSettings = "'FILL' 1";
+                    document.getElementById("like-icon").classList.add('text-[var(--Error)]');
+                    document.getElementById("like-btn").classList.remove('text-[var(--Text-Muted)]');
+                    document.getElementById("like-btn").classList.add('text-[var(--Error)]');
+                }
+
+                if (data.ai_summary && data.ai_summary.trim() !== "") {
+                    document.getElementById("ai-summary-display").classList.remove('hidden');
+                    document.getElementById("summary-text").textContent = data.ai_summary;
+                }
+
+                const nqDisplay = document.getElementById('news-quote-display');
+                const nqData = data.news_quote;
+                const nqList = Array.isArray(nqData) ? nqData : (nqData ? [nqData] : []);
+                if (nqList.length > 0) {
+                    const cardsHtml = nqList.map(nq => `
+                        <div class="p-5 md:p-6 bg-[var(--Primary-30)] border-[var(--Primary-60)] dark:bg-[var(--Primary-30)] dark:border-[var(--Primary-40)] rounded-2xl shadow-sm relative overflow-hidden">
+                            <div class="flex items-center space-x-2 text-[var(--Primary)] mb-3">
+                                <span class="material-symbols-outlined text-lg">newspaper</span>
+                                <span class="text-xs font-black uppercase tracking-wider">引用外部新聞</span>
+                                <span class="text-xs bg-[var(--Primary-10)] text-[var(--Primary)] px-2 py-0.5 rounded-full font-bold">${nq.source || ''}</span>
+                            </div>
+                            <h4 class="text-base md:text-lg font-bold text-[var(--Text)] mb-2">${nq.title || ''}</h4>
+                            ${nq.snippet ? `
+                            <blockquote class="pl-4 border-l-4 border-[var(--Primary)] text-sm text-[var(--Text-Muted)] italic mb-4 leading-relaxed bg-[var(--Primary-10)] py-1.5 pr-2 rounded-r-md">
+                                "${nq.snippet}"
+                            </blockquote>` : ''}
+                            <div class="flex justify-end">
+                                <a href="${nq.url || '#'}" target="_blank" class="inline-flex items-center text-xs font-bold text-[var(--Primary)] hover:text-[var(--Primary)] border border-[var(--Primary-50)] px-3.5 py-1.5 rounded-xl hover:bg-[var(--Primary-10)] transition-all gap-1">
+                                    閱讀完整新聞 <span class="material-symbols-outlined text-sm">open_in_new</span>
+                                </a>
+                            </div>
+                        </div>
+                    `).join('');
+                    nqDisplay.innerHTML = `
+                        <details class="group bg-[var(--Primary-10)] border border-[var(--Primary-30)] rounded-2xl p-4 shadow-sm mb-6 w-full">
+                            <summary class="flex justify-between items-center font-bold cursor-pointer list-none text-[var(--Primary)] focus:outline-none">
+                                <div class="flex items-center gap-2">
+                                    <span class="material-symbols-outlined">newspaper</span>
+                                    <span>引用外部文章 (${nqList.length})</span>
+                                </div>
+                                <span class="material-symbols-outlined transition-transform duration-300 group-open:rotate-180">expand_more</span>
+                            </summary>
+                            <div class="mt-4 flex flex-col gap-4 w-full">
+                                ${cardsHtml}
+                            </div>
+                        </details>
+                    `;
+                    nqDisplay.classList.remove('hidden');
+                } else {
+                    nqDisplay.innerHTML = '';
+                    nqDisplay.classList.add('hidden');
+                }
+
+                const pollDisplay = document.getElementById('poll-display');
+                if (data.poll) {
+                    const poll = data.poll;
+                    let totalVotes = 0;
+                    if (Array.isArray(poll.options)) {
+                        poll.options.forEach(opt => {
+                            totalVotes += (opt.votes || []).length;
+                        });
+                    }
+
+                    let optionsHtml = '';
+                    if (Array.isArray(poll.options)) {
+                        poll.options.forEach(opt => {
+                            const optVotes = (opt.votes || []).length;
+                            const pct = totalVotes > 0 ? Math.round((optVotes / totalVotes) * 100) : 0;
+                            const hasVoted = window.current_user && (opt.votes || []).includes(window.current_user);
+
+                            optionsHtml += `
+                                 <div onclick="castVote(${opt.id})" class="group relative flex items-center justify-between p-4 rounded-2xl border ${hasVoted ? 'border-[var(--Primary)] bg-[var(--Primary-30)]' : 'border-[var(--Card-Border)] bg-[var(--Card-Bg)]'} hover:border-[var(--Primary)] cursor-pointer transition-all overflow-hidden">
+                                    <div class="absolute left-0 top-0 bottom-0 bg-[var(--Primary-10)] transition-all duration-500" style="width: ${pct}%"></div>
+                                    <div class="relative flex items-center space-x-3 z-10">
+                                        <span class="material-symbols-outlined text-lg ${hasVoted ? 'text-[var(--Primary)] font-bold' : 'text-[var(--Text-Muted)]'}">
+                                            ${hasVoted ? 'check_circle' : 'radio_button_unchecked'}
+                                        </span>
+                                        <span class="text-sm font-bold text-[var(--Text)]">${opt.text}</span>
+                                    </div>
+                                    <div class="relative flex items-center space-x-3 z-10 font-bold">
+                                        <span class="text-xs text-[var(--Text-Muted)]">${optVotes} 票</span>
+                                        <span class="text-sm text-[var(--Text)]">${pct}%</span>
+                                    </div>
+                                </div>
+                            `;
+                        });
+                    }
+
+                    pollDisplay.innerHTML = `
+                        <div class="bg-[var(--Primary-30)] border border-[var(--Primary-50)] rounded-2xl p-6 shadow-md">
+                            <div class="flex items-center space-x-2 text-[var(--Primary)] mb-4">
+                                <span class="material-symbols-outlined text-lg">poll</span>
+                                <span class="text-xs font-black uppercase tracking-wider">公投討論投票</span>
+                            </div>
+                            <h4 class="text-base md:text-lg font-bold text-[var(--Text)] mb-4">${poll.question}</h4>
+                            <div class="space-y-3">
+                                ${optionsHtml}
+                            </div>
+                            <div class="mt-4 flex justify-between items-center text-xs text-[var(--Text-Muted)]">
+                                <span>本投票已累計共 <strong>${totalVotes}</strong> 票</span>
+                                <span>點擊即可投票（可隨時切換或取消票數）</span>
+                            </div>
+                            <div class="mt-4 pt-4 border-t border-[var(--Primary-30)]">
+                                <button onclick="startDebateMatchmaking()" class="btn-primary w-full flex items-center justify-center gap-2 text-sm !py-2.5">
+                                    <span class="material-symbols-outlined text-lg">gavel</span>
+                                    配對辯論
+                                </button>
+                                <p class="text-xs text-[var(--Text-Muted)] text-center mt-2">系統將為你配對持相反立場的辯論對手</p>
+                            </div>
+                        </div>
+                    `;
+                    pollDisplay.classList.remove('hidden');
+                } else {
+                    pollDisplay.innerHTML = '';
+                    pollDisplay.classList.add('hidden');
+                }
+
+                document.querySelectorAll('.skeleton').forEach(el => el.classList.remove('skeleton'));
+
+                renderComments(data.comments || []);
+                loadCommentSummary();
+
+                if (data.hashtags && data.hashtags.length > 0) {
+                    loadRelatedByHashtag(data.hashtags[0], data.id);
+                }
+            } catch (err) {
+                console.error("載入失敗", err);
+                document.getElementById("article-title").textContent = "載入失敗";
+            }
+        }
+
+        async function loadRelatedByHashtag(hashtag, excludeId) {
+            try {
+                const response = await fetch('/get_popular_by_hashtag', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ hashtag, exclude_id: excludeId, limit: 5 })
+                });
+                const data = await response.json();
+
+                const container = document.getElementById('related-issues');
+                const section = document.getElementById('related-section');
+                if (!data.articles || data.articles.length === 0) {
+                    section.classList.add('hidden');
+                    return;
+                }
+
+                section.classList.remove('hidden');
+                container.innerHTML = data.articles.map(article => {
+                    const hasImage = article.imgs && article.imgs.length > 0;
+                    const imgHtml = hasImage
+                        ? `<img src="${article.imgs[0]}" class="w-full h-32 object-cover rounded-xl" onerror="this.style.display='none'">`
+                        : `<div class="w-full h-32 bg-gradient-to-br from-[var(--Interaction-Bg)] to-[var(--Interaction-Bg)] rounded-xl flex items-center justify-center">
+                            <span class="material-symbols-outlined text-[var(--Text-Muted)]">article</span>
+                        </div>`;
+
+                    return `
+                        <a href="/forum_article/${article.id}" class="block group bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-3">
+                            ${imgHtml}
+                            <h4 class="mt-2 text-sm font-bold text-[var(--Text)] group-hover:text-[var(--Primary)] transition-colors line-clamp-2">${article.title}</h4>
+                            <div class="mt-1 flex items-center gap-2 text-xs text-[var(--Text-Muted)]">
+                                <span class="material-symbols-outlined text-[14px]">visibility</span>
+                                <span>${article.views || 0}</span>
+                                <span class="material-symbols-outlined text-[14px]">favorite</span>
+                                <span>${(article.likes || []).length}</span>
+                            </div>
+                        </a>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.error("載入相關熱門文章失敗", err);
+                document.getElementById('related-issues').innerHTML = '<p class="text-[var(--Text-Muted)] text-sm text-center py-4">載入失敗</p>';
+            }
+        }
+
+        function renderComments(comments) {
+            const totalComments = comments.reduce((sum, c) => sum + 1 + (c.replies ? c.replies.length : 0), 0);
+            document.getElementById('comment-count-title').textContent = `Comments / 回覆討論 (${totalComments})`;
+
+            commentsContainer.innerHTML = comments.length ? comments.map(c => `
+                <div class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] rounded-2xl p-4 md:p-6 transition-all">
+                    <div class="flex items-start space-x-3 md:space-x-4">
+                        <div class="flex-shrink-0 w-8 h-8 md:w-9 md:h-9 rounded-full bg-[var(--Primary)] text-white font-bold flex items-center justify-center shadow-md">
+                            ${c.author ? c.author[0].toUpperCase() : '?'}
+                        </div>
+
+                        <div class="flex-grow min-w-0">
+                            <div class="flex items-center justify-between mb-2">
+                                <div class="flex items-center">
+                                    <span class="font-bold text-[var(--Text)] text-sm truncate mr-2">
+                                        ${c.author}
+                                        ${OFFICIAL_AUTHORS.includes(c.author) ? '<span class="material-symbols-outlined text-[14px] ml-1 primary-color inline-block align-middle">verified</span>' : ''}
+                                    </span>
+                                    <span class="text-[10px] text-[var(--Text-Muted)] flex-shrink-0">${c.date}</span>
+                                    ${c.edited ? '<span class="text-[10px] text-[var(--Text-Muted)] bg-[var(--Interaction-Bg)] px-1.5 py-0.5 rounded ml-2 flex-shrink-0">已編輯</span>' : ''}
+                                </div>
+
+                                <div class="flex items-center space-x-1">
+                                    ${window.current_user ? `
+                                    <button onclick="toggleReaction('${c.id}','support')" id="react-support-${c.id}" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors p-1 rounded-full hover:bg-[var(--Interaction-Bg)] flex items-center gap-0.5${c.reactions && c.reactions.support && c.reactions.support.includes(window.current_user) ? ' text-[var(--Primary)]' : ''}" title="支持">
+                                        <span class="material-symbols-outlined text-sm">favorite</span>
+                                        <span id="support-count-${c.id}" class="text-xs">${c.reactions && c.reactions.support ? c.reactions.support.length : 0}</span>
+                                    </button>
+                                    <button onclick="toggleReaction('${c.id}','oppose')" id="react-oppose-${c.id}" class="text-[var(--Text-Muted)] hover:text-[var(--Error)] transition-colors p-1 rounded-full hover:bg-[var(--Interaction-Bg)] flex items-center gap-0.5${c.reactions && c.reactions.oppose && c.reactions.oppose.includes(window.current_user) ? ' text-[var(--Error)]' : ''}" title="反對">
+                                        <span class="material-symbols-outlined text-sm">heart_broken</span>
+                                        <span id="oppose-count-${c.id}" class="text-xs">${c.reactions && c.reactions.oppose ? c.reactions.oppose.length : 0}</span>
+                                    </button>
+                                    <button onclick="toggleReplyForm('${c.id}')" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors p-1 rounded-full hover:bg-[var(--Interaction-Bg)] flex items-center" title="僅回覆">
+                                        <span class="material-symbols-outlined text-sm">reply</span>
+                                    </button>` : ''}
+                                    ${c.author === window.current_user ? `
+                                    <button onclick="toggleEditForm('${c.id}')" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors p-1 rounded-full hover:bg-[var(--Interaction-Bg)] flex items-center" title="編輯">
+                                        <span class="material-symbols-outlined text-sm">edit</span>
+                                    </button>
+                                    <button onclick="deleteComment('${c.id}')" class="text-[var(--Text-Muted)] hover:text-[var(--Error)] transition-colors p-1 rounded-full hover:bg-[var(--Error-10)] flex items-center" title="刪除">
+                                        <span class="material-symbols-outlined text-sm">delete</span>
+                                    </button>` : ''}
+                                </div>
+                            </div>
+
+                            <div id="comment-text-container-${c.id}">
+                                <p id="comment-text-${c.id}" class="text-sm text-[var(--Text-Muted)] w-full break-all whitespace-pre-wrap">${c.text}</p>
+                            </div>
+
+                            <div id="edit-form-${c.id}" class="hidden mt-2">
+                                <textarea id="edit-textarea-${c.id}" class="comment-input w-full p-3 text-xs md:text-sm resize-none mb-2" rows="2">${c.text}</textarea>
+                                <div class="flex justify-end space-x-2">
+                                    <button onclick="toggleEditForm('${c.id}')" class="px-3 py-1 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] text-[var(--Text-Muted)] rounded-lg text-xs transition-colors hover:bg-[var(--Primary-10)]">取消</button>
+                                    <button onclick="submitEdit('${c.id}')" class="btn-primary py-1 px-4 text-xs">儲存</button>
+                                </div>
+                            </div>
+
+                            <div id="reply-form-${c.id}" class="hidden mt-3 p-3 bg-[var(--Primary-10)] border border-[var(--Primary-30)] rounded-xl">
+                                <textarea id="reply-textarea-${c.id}" placeholder="回覆給 ${c.author}..." class="comment-input w-full p-3 text-xs md:text-sm resize-none mb-2" rows="2"></textarea>
+                                <div class="flex justify-end space-x-2">
+                                    <button onclick="toggleReplyForm('${c.id}')" class="px-3 py-1 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] text-[var(--Text-Muted)] rounded-lg text-xs transition-colors hover:bg-[var(--Primary-10)]">取消</button>
+                                    <button onclick="submitReply('${c.id}')" class="btn-primary py-1 px-4 text-xs">發送</button>
+                                </div>
+                            </div>
+
+                            ${c.replies && c.replies.length ? `
+                            <div class="mt-4 pl-4 md:pl-6 border-l-2 border-[var(--Card-Border)] space-y-4">
+                                ${c.replies.map(r => `
+                                <div class="flex items-start space-x-2 md:space-x-3 mt-3">
+                                    <div class="flex-shrink-0 w-6 h-6 md:w-7 md:h-7 rounded-full bg-[var(--Primary)] text-white font-bold flex items-center justify-center shadow-sm text-xs">
+                                        ${r.author ? r.author[0].toUpperCase() : '?'}
+                                    </div>
+                                    <div class="flex-grow min-w-0">
+                                        <div class="flex items-center justify-between mb-1">
+                                            <div class="flex items-center">
+                                                <span class="font-bold text-[var(--Text)] text-xs truncate mr-2">
+                                                    ${r.author}
+                                                    ${OFFICIAL_AUTHORS.includes(r.author) ? '<span class="material-symbols-outlined text-[12px] ml-1 primary-color inline-block align-middle">verified</span>' : ''}
+                                                </span>
+                                                <span class="text-[9px] text-[var(--Text-Muted)] flex-shrink-0">${r.date}</span>
+                                                ${r.edited ? '<span class="text-[9px] text-[var(--Text-Muted)] bg-[var(--Interaction-Bg)] px-1.5 py-0.5 rounded ml-2 flex-shrink-0">已編輯</span>' : ''}
+                                            </div>
+
+                                            <div class="flex items-center space-x-1">
+                                                ${window.current_user ? `
+                                                <button onclick="toggleReaction('${r.id}','support')" id="react-support-${r.id}" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors p-0.5 rounded-full hover:bg-[var(--Interaction-Bg)] flex items-center gap-0.5${r.reactions && r.reactions.support && r.reactions.support.includes(window.current_user) ? ' text-[var(--Primary)]' : ''}" title="支持">
+                                                    <span class="material-symbols-outlined text-xs">favorite</span>
+                                                    <span id="support-count-${r.id}" class="text-[10px]">${r.reactions && r.reactions.support ? r.reactions.support.length : 0}</span>
+                                                </button>
+                                                <button onclick="toggleReaction('${r.id}','oppose')" id="react-oppose-${r.id}" class="text-[var(--Text-Muted)] hover:text-[var(--Error)] transition-colors p-0.5 rounded-full hover:bg-[var(--Interaction-Bg)] flex items-center gap-0.5${r.reactions && r.reactions.oppose && r.reactions.oppose.includes(window.current_user) ? ' text-[var(--Error)]' : ''}" title="反對">
+                                                    <span class="material-symbols-outlined text-xs">heart_broken</span>
+                                                    <span id="oppose-count-${r.id}" class="text-[10px]">${r.reactions && r.reactions.oppose ? r.reactions.oppose.length : 0}</span>
+                                                </button>` : ''}
+                                                ${r.author === window.current_user ? `
+                                                <button onclick="toggleEditForm('${r.id}')" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] transition-colors p-0.5 rounded-full hover:bg-[var(--Interaction-Bg)] flex items-center" title="編輯">
+                                                    <span class="material-symbols-outlined text-xs">edit</span>
+                                                </button>
+                                                <button onclick="deleteComment('${r.id}')" class="text-[var(--Text-Muted)] hover:text-[var(--Error)] transition-colors p-0.5 rounded-full hover:bg-[var(--Error-10)] flex items-center" title="刪除">
+                                                    <span class="material-symbols-outlined text-xs">delete</span>
+                                                </button>` : ''}
+                                            </div>
+                                        </div>
+
+                                        <div id="comment-text-container-${r.id}">
+                                            <p id="comment-text-${r.id}" class="text-xs md:text-sm text-[var(--Text-Muted)] w-full break-all whitespace-pre-wrap">${r.text}</p>
+                                        </div>
+
+                                        <div id="edit-form-${r.id}" class="hidden mt-1">
+                                            <textarea id="edit-textarea-${r.id}" class="comment-input w-full p-2 text-xs md:text-sm resize-none mb-1" rows="2">${r.text}</textarea>
+                                            <div class="flex justify-end space-x-2">
+                                                <button onclick="toggleEditForm('${r.id}')" class="px-2 py-0.5 bg-[var(--Card-Bg)] border border-[var(--Card-Border)] text-[var(--Text-Muted)] rounded text-[10px] transition-colors hover:bg-[var(--Primary-10)]">取消</button>
+                                                <button onclick="submitEdit('${r.id}')" class="btn-primary py-0.5 px-3 text-[10px]">儲存</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                `).join('')}
+                            </div>` : ''}
+                        </div>
+                    </div>
+                </div>
+            `).join('') : '<p class="text-center text-[var(--Text-Muted)] py-10 text-sm">目前尚無評論，快來搶頭香！</p>';
+        }
+
+        function toggleEditForm(id) {
+            const textContainer = document.getElementById(`comment-text-container-${id}`);
+            const editForm = document.getElementById(`edit-form-${id}`);
+            const textarea = document.getElementById(`edit-textarea-${id}`);
+
+            if (editForm.classList.contains('hidden')) {
+                editForm.classList.remove('hidden');
+                textContainer.classList.add('hidden');
+                textarea.focus();
+                const length = textarea.value.length;
+                textarea.setSelectionRange(length, length);
+            } else {
+                editForm.classList.add('hidden');
+                textContainer.classList.remove('hidden');
+            }
+        }
+
+        function toggleReplyForm(id) {
+            const replyForm = document.getElementById(`reply-form-${id}`);
+            const textarea = document.getElementById(`reply-textarea-${id}`);
+
+            if (replyForm.classList.contains('hidden')) {
+                document.querySelectorAll('[id^="reply-form-"]').forEach(el => {
+                    if (el.id !== `reply-form-${id}`) el.classList.add('hidden');
+                });
+                replyForm.classList.remove('hidden');
+                textarea.value = '';
+                textarea.focus();
+            } else {
+                replyForm.classList.add('hidden');
+            }
+        }
+
+        async function toggleReaction(commentId, reactionType) {
+            if (!window.current_user) {
+                alert('請先登入才能表達立場！');
+                window.location.href = `/login_page?next=${window.location.pathname}`;
+                return;
+            }
+
+            try {
+                const response = await fetch('/toggle_comment_reaction', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        article_id: articleId,
+                        comment_id: commentId,
+                        reaction_type: reactionType
+                    })
+                });
+                const result = await response.json();
+
+                if (!result.success || !result.reactions) {
+                    console.error('反應失敗', result.message || '');
+                    return;
+                }
+
+                const r = result.reactions;
+                const supportEl = document.getElementById(`support-count-${commentId}`);
+                const opposeEl = document.getElementById(`oppose-count-${commentId}`);
+                const supportBtn = document.getElementById(`react-support-${commentId}`);
+                const opposeBtn = document.getElementById(`react-oppose-${commentId}`);
+
+                if (supportEl) supportEl.textContent = r.support.length;
+                if (opposeEl) opposeEl.textContent = r.oppose.length;
+                if (supportBtn) supportBtn.classList.toggle('text-[var(--Primary)]', r.support.includes(window.current_user));
+                if (opposeBtn) opposeBtn.classList.toggle('text-[var(--Error)]', r.oppose.includes(window.current_user));
+            } catch (err) {
+                console.error('反應失敗', err);
+            }
+        }
+
+        async function submitReply(parentId) {
+            const text = document.getElementById(`reply-textarea-${parentId}`).value;
+            if (!text || !text.trim()) {
+                alert('回覆內容不能為空！');
+                return;
+            }
+
+            try {
+                const response = await fetch('/add_comment', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        article_id: articleId,
+                        text: text,
+                        parent_id: parentId
+                    })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    loadArticle();
+                } else {
+                    alert('發送回覆失敗: ' + (result.message || '未知錯誤'));
+                }
+            } catch (err) {
+                console.error("發送回覆失敗", err);
+                alert('發送回覆失敗，請檢查網路連接');
+            }
+        }
+
+        async function submitEdit(commentId) {
+            const text = document.getElementById(`edit-textarea-${commentId}`).value;
+            if (!text || !text.trim()) {
+                alert('留言內容不能為空！');
+                return;
+            }
+
+            try {
+                const response = await fetch('/edit_comment', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        article_id: articleId,
+                        comment_id: commentId,
+                        text: text
+                    })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    loadArticle();
+                } else {
+                    alert('編輯留言失敗: ' + (result.message || '未知錯誤'));
+                }
+            } catch (err) {
+                console.error("編輯留言失敗", err);
+                alert('編輯留言失敗，請檢查網路連接');
+            }
+        }
+
+        async function deleteComment(commentId) {
+            if (!confirm('確定要刪除這則留言嗎？')) return;
+
+            try {
+                const response = await fetch('/delete_comment', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        article_id: articleId,
+                        comment_id: commentId
+                    })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    loadArticle();
+                } else {
+                    alert('刪除失敗: ' + (result.message || '未知錯誤'));
+                }
+            } catch (err) {
+                console.error("刪除失敗", err);
+                alert('刪除失敗，請檢查網路連接');
+            }
+        }
+
+        async function submitComment() {
+            const author = document.getElementById("comment-author").value;
+            const text = document.getElementById("comment-text").value;
+
+            const response = await fetch('/add_comment', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    article_id: articleId,
+                    author: author,
+                    text: text
+                })
+            });
+
+            const result = await response.json();
+            if (result.success) {
+                document.getElementById("comment-text").value = "";
+                loadArticle();
+            }
+        }
+
+        async function toggleLike() {
+            if (!window.current_user) {
+                alert('請先登入才能按愛心！');
+                window.location.href = `/login_page?next=${window.location.pathname}`;
+                return;
+            }
+
+            try {
+                const response = await fetch('/toggle_like', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ article_id: articleId })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    const likeIcon = document.getElementById("like-icon");
+                    const likeBtn = document.getElementById("like-btn");
+                    const likesCount = document.getElementById("likes-count");
+
+                    likesCount.textContent = result.count;
+                    if (result.liked) {
+                        likeIcon.style.fontVariationSettings = "'FILL' 1";
+                        likeIcon.classList.add('text-[var(--Error)]');
+                        likeBtn.classList.remove('text-[var(--Text-Muted)]');
+                        likeBtn.classList.add('text-[var(--Error)]');
+                    } else {
+                        likeIcon.style.fontVariationSettings = "'FILL' 0";
+                        likeIcon.classList.remove('text-[var(--Error)]');
+                        likeBtn.classList.remove('text-[var(--Error)]');
+                        likeBtn.classList.add('text-[var(--Text-Muted)]');
+                    }
+                } else {
+                    alert(result.message || '操作失敗');
+                }
+            } catch (err) {
+                console.error("按讚失敗", err);
+            }
+        }
+
+        document.getElementById('share-btn').addEventListener('click', async () => {
+            const shareData = {
+                title: document.getElementById("article-title").textContent,
+                text: '來自數無論壇這篇文章：\n' + document.getElementById("article-title").textContent,
+                url: window.location.href
+            };
+            try {
+                if (navigator.share) {
+                    await navigator.share(shareData);
+                } else {
+                    await navigator.clipboard.writeText(window.location.href);
+                    alert('已將文章連結複製到剪貼簿！');
+                }
+            } catch (err) { console.log(err); }
+        });
+
+        async function startDebateMatchmaking() {
+            if (!window.current_user) {
+                alert('請先登入才能參與辯論配對！');
+                window.location.href = `/login_page?next=${window.location.pathname}`;
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/matchmake/join', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ topic_id: articleId })
+                });
+                const result = await response.json();
+
+                if (result.matched) {
+                    if (confirm('已配對成功！是否立即進入辯論房間？')) {
+                        window.location.href = `/debate_room/${result.room_id}`;
+                    } else {
+                        window.location.href = `/debate_room/${result.room_id}`;
+                    }
+                } else {
+                    alert('已加入配對佇列！系統將自動為你尋找持相反立場的辯論對手。配對成功後會跳轉至辯論房間。');
+                    window.location.href = `/debate_lobby?topic=${articleId}`;
+                }
+            } catch (err) {
+                console.error('辯論配對失敗', err);
+                alert('辯論配對失敗，請檢查網路連接');
+            }
+        }
+
+        async function loadCommentSummary() {
+            const card = document.getElementById('comment-summary-card');
+            const loading = document.getElementById('summary-loading');
+            const error = document.getElementById('summary-error');
+            const content = document.getElementById('summary-content');
+            const empty = document.getElementById('summary-empty');
+
+            try {
+                card.classList.remove('hidden');
+                loading.classList.remove('hidden');
+                error.classList.add('hidden');
+                content.classList.add('hidden');
+                empty.classList.add('hidden');
+
+                const response = await fetch('/api/comment_summary', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ article_id: articleId })
+                });
+                const result = await response.json();
+
+                loading.classList.add('hidden');
+
+                if (!result.success) {
+                    error.classList.remove('hidden');
+                    return;
+                }
+
+                const data = result.data;
+                const args = data.arguments || [];
+
+                if (args.length === 0) {
+                    empty.classList.remove('hidden');
+                    return;
+                }
+
+                const stances = {
+                    pro: { label: '正方 (支持)', color: 'var(--Primary)' },
+                    con: { label: '反方 (反對)', color: 'var(--Error)' },
+                    neutral: { label: '中立/資訊', color: 'var(--Text-Muted)' }
+                };
+
+                let html = '';
+                for (const arg of args) {
+                    const s = stances[arg.stance] || stances.neutral;
+                    const barWidth = Math.max(8, (arg.mentions / data.total_comments) * 100);
+                    html += `
+                        <div class="mb-3">
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="text-xs text-[var(--Text)] font-medium truncate flex-1">${arg.point}</span>
+                                <span class="text-xs text-[var(--Text-Muted)] ml-2 whitespace-nowrap">${arg.mentions} 則</span>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <span class="text-xs font-bold" style="color: ${s.color}">${s.label}</span>
+                                <div class="flex-1 h-1.5 bg-[var(--Interaction-Bg)] rounded-full overflow-hidden">
+                                    <div class="h-full rounded-full transition-all" style="width: ${barWidth}%; background: ${s.color}"></div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                const timestamp = data.summary_at ? new Date(data.summary_at).toLocaleString('zh-TW') : '';
+                html += `<div class="mt-3 pt-2 border-t border-[var(--Card-Border)] text-[10px] text-[var(--Text-Muted)] text-right">${data.total_comments} 則留言${timestamp ? ' · ' + timestamp : ''}</div>`;
+                content.innerHTML = html;
+                content.classList.remove('hidden');
+            } catch (err) {
+                console.error('載入留言論點分析失敗', err);
+                loading.classList.add('hidden');
+                error.classList.remove('hidden');
+            }
+        }
+    </script>
+</body>
+
+</html>

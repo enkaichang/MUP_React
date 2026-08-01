@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html class="light" lang="zh-Hant">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>辯論大廳 | 數學無法黨</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Playfair+Display:wght@600;700&amp;family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="icon" href="/static/favicon.ico">
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    fontFamily: {
+                        "body-md": ["Inter"],
+                        "label-md": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "headline-md": ["Playfair Display", "Noto Serif TC", "Songti TC", "PMingLiU", "serif"],
+                    },
+                    fontSize: {
+                        "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                        "label-md": ["14px", {"lineHeight": "20px", "letterSpacing": "0.05em", "fontWeight": "600"}],
+                        "label-sm": ["12px", {"lineHeight": "16px", "fontWeight": "500"}],
+                        "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: var(--Background);
+            color: var(--Text);
+        }
+    </style>
+</head>
+<body>
+    <nav id="navbar" class="fixed z-[100] w-full flex items-center justify-center"></nav>
+
+    <main class="pt-28 md:pt-32 pb-20 px-4 md:px-6 max-w-[1400px] mx-auto">
+        <div class="mb-10 text-center">
+            <h1 class="text-4xl md:text-5xl font-black text-[var(--Primary)] mb-2">
+                <span class="material-symbols-outlined text-4xl md:text-5xl align-middle">gavel</span>
+                辯論大廳
+            </h1>
+            <p class="text-[var(--Text-Muted)] text-sm md:text-base max-w-xl mx-auto">
+                選擇一個議題立場，系統會為你配對持相反立場的辯論者
+            </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="card p-6 flex flex-col items-center text-center">
+                <span class="material-symbols-outlined text-5xl text-[var(--Primary)] mb-4">edit_note</span>
+                <h2 class="font-headline-md text-headline-md text-[var(--Text)] mb-2">自訂辯論</h2>
+                <p class="text-sm text-[var(--Text-Muted)] mb-4">自訂主題與立場，等待對手加入</p>
+                <div class="w-full text-left space-y-3">
+                    <input id="custom-debate-title" type="text" placeholder="請輸入辯論主題..."
+                           class="w-full px-3 py-2 text-sm rounded-xl border border-[var(--Card-Border)] bg-[var(--Background)] text-[var(--Text)] placeholder:text-[var(--Text-Muted)] focus:outline-none focus:border-[var(--Primary)] transition-colors">
+                    <textarea id="custom-debate-desc" rows="2" placeholder="辯論說明（選填）..."
+                              class="w-full px-3 py-2 text-sm rounded-xl border border-[var(--Card-Border)] bg-[var(--Background)] text-[var(--Text)] placeholder:text-[var(--Text-Muted)] focus:outline-none focus:border-[var(--Primary)] transition-colors resize-none"></textarea>
+                    <div class="flex gap-2">
+                        <label class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--Primary)] text-[var(--Primary)] text-sm font-bold cursor-pointer has-[:checked]:bg-[var(--Primary)] has-[:checked]:text-white transition-colors">
+                            <input type="radio" name="custom-debate-stance" value="pro" checked class="hidden">
+                            <span class="material-symbols-outlined text-base">thumb_up</span>
+                            正方（贊成）
+                        </label>
+                        <label class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--Secondary)] text-[var(--Secondary)] text-sm font-bold cursor-pointer has-[:checked]:bg-[var(--Secondary)] has-[:checked]:text-white transition-colors">
+                            <input type="radio" name="custom-debate-stance" value="con" class="hidden">
+                            <span class="material-symbols-outlined text-base">thumb_down</span>
+                            反方（反對）
+                        </label>
+                    </div>
+                    <div class="flex gap-2">
+                        <label class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--Primary)] text-[var(--Primary)] text-sm font-bold cursor-pointer has-[:checked]:bg-[var(--Primary)] has-[:checked]:text-white transition-colors">
+                            <input type="radio" name="custom-debate-visibility" value="public" checked class="hidden">
+                            <span class="material-symbols-outlined text-base">public</span>
+                            公開（大廳可見）
+                        </label>
+                        <label class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--Interaction-Border)] text-[var(--Text-Muted)] text-sm font-bold cursor-pointer has-[:checked]:bg-[var(--Text-Muted)] has-[:checked]:text-white transition-colors">
+                            <input type="radio" name="custom-debate-visibility" value="private" class="hidden">
+                            <span class="material-symbols-outlined text-base">lock</span>
+                            私人（僅邀請連結）
+                        </label>
+                    </div>
+                    <button id="create-custom-debate-btn"
+                            onclick="createCustomDebate()"
+                            class="btn-primary w-full flex items-center justify-center gap-2">
+                        <span class="material-symbols-outlined">add_circle</span>
+                        建立辯論房間
+                    </button>
+                    <button id="open-join-code-modal-btn"
+                            onclick="openJoinByCodeModal()"
+                            class="btn-secondary w-full flex items-center justify-center gap-2">
+                        <span class="material-symbols-outlined">key</span>
+                        輸入邀請碼加入房間
+                    </button>
+                </div>
+            </div>
+
+            <div class="space-y-6 flex flex-col">
+                <div class="card p-6 flex flex-col items-center text-center">
+                    <span class="material-symbols-outlined text-5xl text-[var(--Primary)] mb-4">groups</span>
+                    <h2 class="font-headline-md text-headline-md text-[var(--Text)] mb-2">旁觀席</h2>
+                    <p class="text-sm text-[var(--Text-Muted)] mb-4">觀看正在進行中的辯論</p>
+                    <div class="w-full space-y-2">
+                        <button class="btn-primary w-full flex items-center justify-center gap-2"
+                                onclick="window.location.href='/debate_spectate'">
+                            <span class="material-symbols-outlined">visibility</span>
+                            進入旁觀列表
+                        </button>
+                        <button class="btn-secondary w-full flex items-center justify-center gap-2"
+                                onclick="openJoinByCodeModal('spectate')">
+                            <span class="material-symbols-outlined">key</span>
+                            輸入代碼旁觀房間
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Leaderboard Card -->
+                <div id="leaderboard-card" class="card p-6 flex-1">
+                    <h2 class="font-headline-md text-headline-md text-[var(--Text)] mb-4 flex items-center justify-between">
+                        <span class="flex items-center gap-2">
+                            <span class="material-symbols-outlined text-amber-500">leaderboard</span>
+                            辯手風雲榜
+                        </span>
+                        <span id="leaderboard-count-badge" class="text-xs font-bold text-[var(--Text-Muted)] bg-[var(--Card-Border)] px-2.5 py-0.5 rounded-full">TOP 5</span>
+                    </h2>
+                    <div id="leaderboard-list" class="space-y-2.5">
+                        <div class="text-center py-6 text-xs text-[var(--Text-Muted)]">
+                            <span class="material-symbols-outlined text-sm animate-spin align-middle">progress_activity</span> 載入榜單中...
+                        </div>
+                    </div>
+
+                    <!-- Rank Explanation Toggle & Panel -->
+                    <div class="mt-4 pt-3 border-t border-[var(--Card-Border)]">
+                        <a href="#" onclick="toggleRankExplanation(event)" class="text-xs text-[var(--Primary)] hover:underline flex items-center justify-center gap-1">
+                            了解段位積分機制
+                            <span id="rank-exp-icon" class="material-symbols-outlined text-sm transition-transform duration-200">expand_more</span>
+                        </a>
+                        <div id="rank-explanation-panel" class="hidden mt-3 p-3.5 rounded-xl bg-[var(--Card-Border-Muted)]/10 border border-[var(--Card-Border)] text-[11px] text-[var(--Text-Muted)] space-y-2">
+                            <div class="flex items-center justify-between border-b border-[var(--Card-Border)] pb-1.5">
+                                <span class="flex items-center gap-1 text-purple-500 font-bold">
+                                    <span class="material-symbols-outlined text-[14px]">workspace_premium</span> 倚天答辯
+                                </span>
+                                <span class="font-mono">1801+</span>
+                            </div>
+                            <div class="flex items-center justify-between border-b border-[var(--Card-Border)] pb-1.5">
+                                <span class="flex items-center gap-1 text-amber-500 font-bold">
+                                    <span class="material-symbols-outlined text-[14px]">emoji_events</span> 無敵垃圾桶
+                                </span>
+                                <span class="font-mono">1601 - 1800</span>
+                            </div>
+                            <div class="flex items-center justify-between border-b border-[var(--Card-Border)] pb-1.5">
+                                <span class="flex items-center gap-1 text-blue-500 font-bold">
+                                    <span class="material-symbols-outlined text-[14px]">workspace_premium</span> 主席的暫停
+                                </span>
+                                <span class="font-mono">1401 - 1600</span>
+                            </div>
+                            <div class="flex items-center justify-between border-b border-[var(--Card-Border)] pb-1.5">
+                                <span class="flex items-center gap-1 text-emerald-500 font-bold">
+                                    <span class="material-symbols-outlined text-[14px]">military_tech</span> 禿子的月亮
+                                </span>
+                                <span class="font-mono">1201 - 1400</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <span class="flex items-center gap-1 text-slate-400 font-bold">
+                                    <span class="material-symbols-outlined text-[14px]">military_tech</span> 拍桌有用嗎
+                                </span>
+                                <span class="font-mono">&le; 1200</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Join by Code Modal -->
+        <div id="join-code-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div class="bg-[var(--Card-Bg)] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[var(--Card-Border)] relative">
+                <button onclick="closeJoinByCodeModal()" class="absolute top-4 right-4 text-[var(--Text-Muted)] hover:text-[var(--Text)]">
+                    <span class="material-symbols-outlined text-xl">close</span>
+                </button>
+                <div class="text-center mb-6">
+                    <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[var(--Primary-10)] text-[var(--Primary)] mb-3">
+                        <span class="material-symbols-outlined text-2xl">vpn_key</span>
+                    </div>
+                    <h3 class="text-xl font-bold text-[var(--Text)]">輸入邀請碼房間</h3>
+                    <p class="text-xs text-[var(--Text-Muted)] mt-1">請輸入 9 位英文字母邀請碼以加入或旁觀辯論</p>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <input id="invite-code-input" type="text" maxlength="36" placeholder="例如：ABC-DEF-GHI"
+                               oninput="formatInviteCodeInput(this)"
+                               onkeydown="if(event.key==='Enter') submitJoinByCode()"
+                               class="w-full text-center text-2xl font-mono font-bold tracking-widest px-4 py-3 rounded-xl border border-[var(--Card-Border)] bg-[var(--Background)] text-[var(--Text)] uppercase placeholder:text-gray-400 placeholder:text-lg focus:outline-none focus:border-[var(--Primary)] transition-colors">
+                        <p id="join-code-error" class="text-xs text-red-500 mt-2 hidden text-center font-bold"></p>
+                    </div>
+                    <div class="flex flex-col gap-2">
+                        <button id="modal-join-btn" onclick="submitJoinByCode()" class="btn-primary w-full py-3 flex items-center justify-center gap-2 text-sm font-bold">
+                            <span class="material-symbols-outlined">login</span>
+                            加入對手的辯論房間
+                        </button>
+                        <button id="modal-spectate-btn" onclick="submitSpectateByCodeFromLobby()" class="btn-secondary w-full py-3 flex items-center justify-center gap-2 text-sm font-bold">
+                            <span class="material-symbols-outlined">visibility</span>
+                            以旁觀者身分進入
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="match-status-area" class="mb-8"></div>
+
+        <!-- Waiting custom debates -->
+        <div class="mb-8">
+            <h3 class="font-headline-md text-headline-md text-[var(--Text)] mb-4 flex items-center gap-2">
+                <span class="material-symbols-outlined text-[var(--Primary)]">handshake</span>
+                尋找對手
+                <span class="text-xs text-[var(--Text-Muted)] font-normal">點擊加入等待中的自訂辯論</span>
+            </h3>
+            <div id="waiting-rooms-list" class="space-y-3">
+                <div class="text-center py-8 text-[var(--Text-Muted)]">
+                    <span class="material-symbols-outlined text-3xl">forum</span>
+                    <p class="mt-2 text-sm">載入中...</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card p-6">
+            <h3 class="font-headline-md text-headline-md text-[var(--Text)] mb-4 flex items-center gap-2">
+                <span class="material-symbols-outlined text-[var(--Primary)]">info</span>
+                配對規則
+            </h3>
+            <ul class="space-y-3 text-sm text-[var(--Text-Muted)]">
+                <li class="flex items-start gap-2">
+                    <span class="material-symbols-outlined text-base text-[var(--Primary)] flex-shrink-0">check_circle</span>
+                    <span>系統會自動為你配對一位持<b>相反立場</b>的辯論者</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="material-symbols-outlined text-base text-[var(--Primary)] flex-shrink-0">check_circle</span>
+                    <span>配對成功後會自動建立辯論房間，每人輪流發言</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="material-symbols-outlined text-base text-[var(--Primary)] flex-shrink-0">check_circle</span>
+                    <span>辯論過程公開可見，旁觀者可投票支持正方或反方</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="material-symbols-outlined text-base text-[var(--Primary)] flex-shrink-0">check_circle</span>
+                    <span>每回合限時發言，逾時自動輪替</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <span class="material-symbols-outlined text-base text-[var(--Primary)] flex-shrink-0">check_circle</span>
+                    <span>自訂辯論：建立自訂主題的辯論房間，等待其他用戶加入成為對手</span>
+                </li>
+            </ul>
+        </div>
+    </main>
+
+    <footer class="flex flex-col justify-center px-6 mt-2 mb-20">
+        <div class="max-w-7xl mx-auto w-full pt-20 text-center">
+            <p class="text-gray-400 text-sm">&copy; 2026 數學無法黨 All rights reserved</p>
+            <div class="mt-4 flex justify-center items-center gap-4">
+                <a href="/about" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">網站由來</a>
+                <span class="text-gray-400 text-xs">•</span>
+                <a href="/privacy_policy" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">隱私權聲明</a>
+            </div>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="/static/nav.js"></script>
+    <script src="/static/login.js"></script>
+    <script src="/static/debate.js"></script>
+    <script>
+        add_navbar([
+            { text: '論壇', href: '/forum_home' },
+            { text: '辯論大廳', href: '/debate_lobby' }
+        ]);
+
+        initDebateLobby();
+
+        // Load waiting custom debates
+        loadWaitingRooms();
+
+        // Auto-start matchmaking if ?topic= parameter is present
+        const urlParams = new URLSearchParams(window.location.search)
+        const topicId = urlParams.get('topic')
+        if (topicId) {
+            setTimeout(() => {
+                joinMatchmakingQueue(topicId)
+            }, 300)
+        }
+    </script>
+</body>
+</html>

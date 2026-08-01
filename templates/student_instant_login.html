@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+    <title>大直高中國中部學生入口 | 數學無法黨</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com" rel="preconnect">
+    <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Antique+B1&amp;display=swap" rel="stylesheet">
+    <link href="static/style.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0" rel="stylesheet" />
+    <style>
+        body { 
+            background-color: var(--Background);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        .login-card { 
+            background: rgba(255, 255, 255, 0.6);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid var(--Card-Border);
+            border-radius: 28px; 
+            box-shadow: 0 15px 35px rgba(58, 124, 165, 0.1); 
+            position: relative;
+        }
+        .dark-mode .login-card {
+            background: rgba(30, 41, 59, 0.85);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3);
+        }
+        .label-text {
+            color: var(--Primary);
+            opacity: 0.7;
+            font-size: 0.7rem;
+            font-weight: 800;
+            letter-spacing: 0.1em;
+        }
+        .theme-toggle-btn {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            width: 2.25rem;
+            height: 2.25rem;
+            border-radius: 9999px;
+            border: 1px solid var(--Card-Border);
+            background: var(--Card-Bg);
+            color: var(--Text-Muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            z-index: 10;
+        }
+        .theme-toggle-btn:hover {
+            background: var(--Dropdown-Hover);
+            color: var(--Text);
+        }
+
+        /* 確保 input 背景在深色模式一致 */
+        input {
+            background-color: var(--Card-Bg) !important;
+        }
+        .dark-mode input {
+            background-color: var(--Accent) !important;
+            border-color: #475569;
+        }
+        .dark-mode input:focus {
+            border-color: var(--Primary);
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+
+    <div class="max-w-md w-full login-card p-8 md:p-14">
+        <button class="theme-toggle-btn" onclick="toggleTheme()" title="切換深色模式">
+            <span id="theme-icon" class="material-symbols-outlined" style="font-size:1.25rem">dark_mode</span>
+        </button>
+        <div class="text-center mb-12">
+            <div class="inline-block p-4 bg-[var(--Card-Bg)] rounded-2xl shadow-sm mb-6">
+                <img src="/static/logo_cute.webp" alt="logo" class="w-16 h-16" style="margin: 0;">
+            </div>
+            <h1 class="text-2xl md:text-3xl font-black text_main_color">大直高中國中部學生入口</h1>
+            <p class="text-sm mt-3" style="color: var(--Text-Muted);">輸入學號與姓名即可進入，無需密碼與信箱</p>
+        </div>
+
+        <div class="space-y-6">
+            <div>
+                <label class="block label-text uppercase mb-2 ml-1">學號 / Student ID</label>
+                <input id="student_id" type="text" class="w-full p-4 text-base" placeholder="請輸入學號" oninput="this.value = this.value.replace(/[^a-zA-Z0-9_]/g, '')">
+            </div>
+            <div>
+                <label class="block label-text uppercase mb-2 ml-1">姓名 / Name</label>
+                <input id="display_name" type="text" class="w-full p-4 text-base" placeholder="請輸入您的姓名">
+            </div>
+
+            <button id="submit-btn" onclick="handleStudentLogin()" class="w-full py-4 btn-primary font-black tracking-widest text-lg">
+                <span class="material-symbols-outlined align-middle mr-1">login</span>
+                進入論壇
+            </button>
+        </div>
+
+        <div class="mt-10 text-center">
+            <p class="text-sm" style="color: var(--Text-Muted);">
+                不是大直高中國中部學生？ 
+                <a href="/login_page" class="primary-color font-black hover:underline ml-1">返回一般登入</a>
+            </p>
+        </div>
+
+        <div class="mt-8 text-center">
+            <a href="/forum_home" class="text-xs uppercase tracking-widest transition-colors" style="color: var(--Text-Muted);" onmouseover="this.style.color='var(--Text)'" onmouseout="this.style.color='var(--Text-Muted)'">
+                Back to forum / 返回論壇首頁
+            </a>
+        </div>
+    </div>
+
+    <script>
+        // 主題初始化（與 nav.js 一致）
+        function applyTheme(isDark, isAuto) {
+            document.documentElement.classList.toggle('dark-mode', isDark);
+            const themeIcon = document.getElementById('theme-icon');
+            if (themeIcon) {
+                if (isAuto) {
+                    themeIcon.innerText = 'brightness_auto';
+                } else {
+                    themeIcon.innerText = isDark ? 'light_mode' : 'dark_mode';
+                }
+            }
+        }
+        (function () {
+            const savedTheme = localStorage.getItem('theme');
+            if (savedTheme) {
+                applyTheme(savedTheme === 'dark', false);
+            } else {
+                const mq = window.matchMedia('(prefers-color-scheme: dark)');
+                applyTheme(mq.matches, true);
+                mq.addEventListener('change', (e) => {
+                    if (!localStorage.getItem('theme')) {
+                        applyTheme(e.matches, true);
+                    }
+                });
+            }
+        })();
+        function toggleTheme() {
+            const savedTheme = localStorage.getItem('theme');
+            if (!savedTheme) {
+                localStorage.setItem('theme', 'light');
+                applyTheme(false, false);
+            } else if (savedTheme === 'light') {
+                localStorage.setItem('theme', 'dark');
+                applyTheme(true, false);
+            } else {
+                localStorage.removeItem('theme');
+                const mq = window.matchMedia('(prefers-color-scheme: dark)');
+                applyTheme(mq.matches, true);
+            }
+        }
+    </script>
+    <script>
+        async function handleStudentLogin() {
+            const studentId = document.getElementById('student_id').value.trim();
+            const name = document.getElementById('display_name').value.trim();
+
+            if (!studentId || !name) {
+                alert('請填寫學號與姓名');
+                return;
+            }
+
+            const btn = document.getElementById('submit-btn');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="material-symbols-outlined animate-spin align-middle mr-1">progress_activity</span> 登入中...';
+
+            try {
+                const response = await fetch('/student_instant_login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ student_id: studentId, display_name: name })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    window.location.href = '/forum_home';
+                } else {
+                    alert(result.message || '登入失敗，請稍後再試');
+                    btn.disabled = false;
+                    btn.innerHTML = '<span class="material-symbols-outlined align-middle mr-1">login</span> 進入論壇';
+                }
+            } catch (e) {
+                console.error(e);
+                alert('伺服器連線錯誤');
+                btn.disabled = false;
+                btn.innerHTML = '<span class="material-symbols-outlined align-middle mr-1">login</span> 進入論壇';
+            }
+        }
+
+        // 按 Enter 鍵送出
+        document.addEventListener('DOMContentLoaded', () => {
+            const inputs = document.querySelectorAll('input');
+            inputs.forEach((input, idx) => {
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        if (idx === inputs.length - 1) {
+                            handleStudentLogin();
+                        } else {
+                            inputs[idx + 1].focus();
+                        }
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html class="light" lang="zh-Hant">
+<head>
+    <meta charset="utf-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <title>用戶儀表板 | 數學無法黨</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Playfair+Display:wght@600;700&amp;family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+    <link rel="stylesheet" href="/static/style.css">
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    fontFamily: {
+                        "body-md": ["Inter"],
+                        "label-md": ["Inter"],
+                        "label-sm": ["Inter"],
+                        "headline-md": ["Playfair Display", "Noto Serif TC", "Songti TC", "PMingLiU", "serif"],
+                        "headline-lg": ["Playfair Display", "Noto Serif TC", "Songti TC", "PMingLiU", "serif"],
+                        "headline-lg-mobile": ["Playfair Display", "Noto Serif TC", "Songti TC", "PMingLiU", "serif"],
+                    },
+                    fontSize: {
+                        "body-md": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                        "label-md": ["14px", {"lineHeight": "20px", "letterSpacing": "0.05em", "fontWeight": "600"}],
+                        "label-sm": ["12px", {"lineHeight": "16px", "fontWeight": "500"}],
+                        "headline-md": ["24px", {"lineHeight": "32px", "fontWeight": "600"}],
+                        "headline-lg": ["32px", {"lineHeight": "40px", "fontWeight": "700"}],
+                        "headline-lg-mobile": ["28px", {"lineHeight": "36px", "fontWeight": "700"}],
+                    },
+                    spacing: {
+                        "stack-md": "16px",
+                        "stack-lg": "32px",
+                        "margin-mobile": "20px",
+                        "margin-desktop": "64px",
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: var(--Background);
+            color: var(--Text);
+        }
+        .voting-bar-fill {
+            transition: width 1s ease-out;
+        }
+        .tab-btn {
+            padding: 8px 24px;
+            border-radius: 999px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--Text-Muted);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .tab-btn.active {
+            background: var(--Primary);
+            color: white;
+            box-shadow: 0 4px 12px rgba(58, 124, 165, 0.3);
+        }
+        .tab-btn:hover:not(.active) {
+            color: var(--Text);
+            background: var(--Interaction-Bg);
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+            animation: fadeIn 0.4s ease-out;
+        }
+        @media (max-width: 1023px) {
+            body.mobile-sidebar-open {
+                overflow: hidden;
+            }
+        }
+    </style>
+</head>
+<body class="font-body-md text-body-md bg-[var(--Background)]">
+
+    <!-- SideNavBar Component (Desktop) -->
+    <aside class="hidden lg:flex h-screen w-64 fixed left-0 top-0 bg-[var(--Card-Bg)] border-r border-[var(--Card-Border)] flex-col p-4 gap-stack-md z-50">
+        <div class="flex flex-row gap-2 mb-stack-lg px-2 items-center">
+            <a href="/" class="flex items-center p-1.2 mr-2">
+                <img src="/static/logo.png" alt="logo" class="w-12 h-12 m-0">
+                <span class="font-black text-sm leading-[0.8] text-main">
+                    數學無法黨<br/>
+                    <span class="text-[0.5rem] opacity-70">MATHEMATIC<br/>UNSTOPPABLE <span class="text-xs font-bold text-[var(--Text-Muted)] ml-0" style="font-family: 'Times New Roman'">Dev</span></span>
+                </span>
+            </a>
+        </div>
+        <nav class="flex flex-col gap-2 flex-grow">
+            <a id="nav-dashboard" class="btn-primary px-4 py-3 flex items-center gap-3" href="javascript:void(0)" onclick="switchView('dashboard')">
+                <span class="material-symbols-outlined">home</span>
+                <span class="font-label-md text-label-md">總覽儀表板</span>
+            </a>
+            <a id="nav-notifications" class="text-[var(--Text-Muted)] hover:bg-[var(--Interaction-Bg)] flex items-center gap-3 px-4 py-3 transition-colors cursor-pointer relative" href="javascript:void(0)" onclick="switchView('notifications')">
+                <span class="material-symbols-outlined">notifications</span>
+                <span class="font-label-md text-label-md">通知中心</span>
+                <span id="notif-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] bg-[var(--Error)] text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1">0</span>
+            </a>
+        </nav>
+    </aside>
+
+    <!-- Mobile Hamburger Button -->
+    <button id="mobile-menu-btn" class="lg:hidden fixed top-4 left-4 z-[101] bg-[var(--Card-Bg)] border border-[var(--Card-Border)] p-2 shadow-md cursor-pointer" onclick="toggleMobileSidebar()">
+        <span class="material-symbols-outlined text-[var(--Primary)]">menu</span>
+    </button>
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="mobile-sidebar-backdrop" class="fixed inset-0 z-40 bg-black/30 invisible opacity-0 transition-all duration-300 cursor-pointer" onclick="toggleMobileSidebar()"></div>
+
+    <!-- Mobile Sidebar Drawer (same content, different id) -->
+    <aside id="mobile-sidebar" class="fixed left-0 top-0 h-full w-64 bg-[var(--Card-Bg)] border-r border-[var(--Card-Border)] flex flex-col p-4 gap-stack-md z-50 -translate-x-full transition-transform duration-300 ease-out lg:hidden">
+        <div class="flex justify-end mb-2">
+            <button class="p-2 hover:bg-[var(--Interaction-Bg)] cursor-pointer" onclick="toggleMobileSidebar()">
+                <span class="material-symbols-outlined text-[var(--Text-Muted)]">close</span>
+            </button>
+        </div>
+        <div class="flex flex-row gap-2 mb-stack-lg px-2 items-center">
+            <a href="/" class="flex items-center p-1.2 mr-2">
+                <img src="/static/logo.png" alt="logo" class="w-12 h-12 m-0">
+                <span class="font-black text-sm leading-[0.8] text-main">
+                    數學無法黨<br/>
+                    <span class="text-[0.5rem] opacity-70">MATHEMATIC<br/>UNSTOPPABLE <span class="text-xs font-bold text-[var(--Text-Muted)] ml-0" style="font-family: 'Times New Roman'">Dev</span></span>
+                </span>
+            </a>
+        </div>
+        <nav class="flex flex-col gap-2 flex-grow">
+            <a id="mnav-dashboard" class="btn-primary px-4 py-3 flex items-center gap-3" href="javascript:void(0)" onclick="switchView('dashboard'); toggleMobileSidebar();">
+                <span class="material-symbols-outlined">home</span>
+                <span class="font-label-md text-label-md">總覽儀表板</span>
+            </a>
+            <a id="mnav-notifications" class="text-[var(--Text-Muted)] hover:bg-[var(--Interaction-Bg)] flex items-center gap-3 px-4 py-3 transition-colors cursor-pointer relative" href="javascript:void(0)" onclick="switchView('notifications'); toggleMobileSidebar();">
+                <span class="material-symbols-outlined">notifications</span>
+                <span class="font-label-md text-label-md">通知中心</span>
+                <span id="notif-badge-mobile" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] bg-[var(--Error)] text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1">0</span>
+            </a>
+        </nav>
+    </aside>
+
+    <!-- Main Content Canvas -->
+    <main class="lg:ml-64 min-h-screen px-margin-mobile lg:px-margin-desktop pt-20 lg:pt-10 pb-10 max-w-[1440px] mx-auto">
+        <div id="dashboard-content">
+            <!-- Header -->
+            <header class="mb-stack-lg flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4">
+                <div>
+                    <h1 id="welcome-title" class="font-headline-lg-mobile lg:font-headline-lg text-headline-lg-mobile lg:text-headline-lg text-[var(--Primary)]">歡迎回來</h1>
+                    <p class="text-body-md text-[var(--Text-Muted)] mt-2">這是您的個人儀表板摘要。</p>
+                </div>
+                <div class="flex gap-4">
+                    <div class="bg-[var(--Card-Bg)] border border-[var(--Card-Border)] px-4 py-2 rounded-lg flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[var(--Primary)]">verified_user</span>
+                        <span id="profile-role-display" class="text-label-md font-label-md">MEMBER</span>
+                    </div>
+                </div>
+            </header>
+
+<!-- Stats Bento Grid -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mb-stack-lg">
+            <div class="card p-4 md:p-6">
+                <div class="flex justify-between items-start mb-4">
+                    <span class="material-symbols-outlined text-[var(--Primary)] text-3xl">article</span>
+                    <span class="text-label-sm font-label-sm bg-[var(--Primary-10)] px-2 py-1 rounded text-[var(--Primary)]">發布文章</span>
+                </div>
+                <div id="stat-articles" class="text-headline-md font-headline-md text-[var(--Text)]">0</div>
+                <div class="text-label-md font-label-md text-[var(--Text-Muted)] uppercase tracking-wider">發布文章數</div>
+            </div>
+            <div class="card p-4 md:p-6">
+                <div class="flex justify-between items-start mb-4">
+                    <span class="material-symbols-outlined text-[var(--Primary)] text-3xl">visibility</span>
+                    <span class="text-label-sm font-label-sm bg-[var(--Primary-10)] px-2 py-1 rounded text-[var(--Primary)]">總觀看</span>
+                </div>
+                <div id="stat-views" class="text-headline-md font-headline-md text-[var(--Text)]">0</div>
+                <div class="text-label-md font-label-md text-[var(--Text-Muted)] uppercase tracking-wider">總觀看數</div>
+            </div>
+            <div class="card p-4 md:p-6">
+                <div class="flex justify-between items-start mb-4">
+                    <span class="material-symbols-outlined text-[var(--Primary)] text-3xl">favorite</span>
+                    <span class="text-label-sm font-label-sm bg-[var(--Primary-10)] px-2 py-1 rounded text-[var(--Primary)]">總獲讚</span>
+                </div>
+                <div id="stat-likes" class="text-headline-md font-headline-md text-[var(--Text)]">0</div>
+                <div class="text-label-md font-label-md text-[var(--Text-Muted)] uppercase tracking-wider">總獲讚數</div>
+            </div>
+        </section>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+            <!-- Active Participations / Articles -->
+            <section class="lg:col-span-8 flex flex-col gap-6">
+                <!-- Tab Menu -->
+                <div class="flex items-center card !p-1 !rounded-full w-full sm:w-fit overflow-x-auto no-scrollbar">
+                    <div id="tab-authored" class="tab-btn active flex-shrink-0" onclick="switchTab('authored')">
+                        <span class="material-symbols-outlined text-base">article</span>
+                        發布文章
+                    </div>
+                    <div id="tab-liked" class="tab-btn flex-shrink-0" onclick="switchTab('liked')">
+                        <span class="material-symbols-outlined text-base">favorite</span>
+                        按讚收藏
+                    </div>
+                </div>
+
+                <!-- 發布的文章分頁 -->
+                <div id="content-authored" class="tab-content active">
+                    <div id="my-articles-container" class="space-y-4">
+                        <div class="text-center py-10 text-[var(--Text-Muted)] text-sm">
+                            <p>正在載入文章...</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 按讚的文章分頁 -->
+                <div id="content-liked" class="tab-content">
+                    <div id="liked-articles-container" class="space-y-4">
+                        <div class="text-center py-10 text-[var(--Text-Muted)] text-sm">
+                            <p>正在載入按讚內容...</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Sidebar: Profile & Recent Articles -->
+            <section class="lg:col-span-4 flex flex-col gap-6">
+                <!-- User Profile Card -->
+                <div class="card p-6">
+                    <div class="flex flex-col items-center">
+                        <div id="profile-avatar" class="w-24 h-24 bg-[var(--Primary)] text-[var(--on-primary)] rounded-full flex items-center justify-center text-4xl font-black shadow-lg mb-4 z-10">
+                            <span class="animate-pulse bg-[var(--Interaction-Bg)]est w-full h-full rounded-full"></span>
+                        </div>
+                        <h2 id="profile-name" class="font-headline-md text-headline-md text-[var(--Primary)] text-center">載入中...</h2>
+                        <span id="profile-role" class="inline-block mt-2 px-3 py-1 bg-[var(--Primary-10)] text-[var(--Primary)] text-xs font-bold rounded-full tracking-wide">MEMBER</span>
+                        <div id="profile-debate-rank" class="mt-2.5"></div>
+                        <div class="mt-4 w-full pt-4 border-t border-[var(--Card-Border)] flex flex-col gap-2">
+                            <button id="profile-write-btn" onclick="window.location.href='/edit_article/new'" class="btn-primary w-full px-4 font-label-md text-label-md">
+                                <span class="material-symbols-outlined text-sm">add</span> 撰寫文章
+                            </button>
+                            <button id="share-btn" class="w-full bg-[var(--Card-Bg)] text-[var(--Text)] border border-[var(--Card-Border)] py-2 px-4 font-label-md text-label-md hover:bg-[var(--Interaction-Bg)] transition-colors cursor-pointer">
+                                <span class="material-symbols-outlined text-sm">share</span> 分享主頁
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Recent Articles Summary -->
+                <div class="card p-6">
+                    <h3 class="font-headline-md text-headline-md text-[var(--Primary)] mb-4">最近文章</h3>
+                    <div id="recent-articles-list" class="flex flex-col gap-4">
+                        <!-- 由 JS 動態填入 -->
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Footer -->
+        <footer class="mt-20 pt-stack-lg border-t border-[var(--Card-Border)] flex flex-col md:flex-row justify-between items-center gap-stack-md text-[var(--Text-Muted)]">
+            <div class="flex flex-col items-center md:items-start">
+                <span class="font-bold text-[var(--Primary)] font-label-md text-label-md">數無論壇</span>
+                <p class="text-label-sm font-label-sm mt-1">© 2026 數無論壇。保留所有權利。</p>
+            </div>
+            <div class="flex gap-6">
+                <a class="text-label-sm font-label-sm hover:text-[var(--Primary)] transition-colors" href="/about">網站由來</a>
+                <a class="text-label-sm font-label-sm hover:text-[var(--Primary)] transition-colors" href="/privacy_policy">隱私權聲明</a>
+            </div>
+        </footer>
+        </div><!-- /dashboard-content -->
+
+        <!-- Notifications Content (hidden by default) -->
+        <div id="notifications-content" class="hidden">
+            <header class="mb-stack-lg flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4">
+                <div>
+                    <h1 class="font-headline-lg-mobile lg:font-headline-lg text-headline-lg-mobile lg:text-headline-lg text-[var(--Primary)] flex items-center gap-3">
+                        <span class="material-symbols-outlined">notifications</span>
+                        通知中心
+                    </h1>
+                    <p class="text-body-md text-[var(--Text-Muted)] mt-2">您的最新互動通知。</p>
+                </div>
+                <button id="mark-all-read-btn" class="btn-primary px-4 py-2 font-label-md text-label-md flex items-center gap-2" onclick="markAllRead()">
+                    <span class="material-symbols-outlined text-sm">done_all</span>
+                    全部標為已讀
+                </button>
+            </header>
+
+            <section class="card p-6">
+                <div id="notif-list" class="flex flex-col gap-2">
+                    <!-- 由 JS 動態填入 -->
+                </div>
+                <div id="notif-empty" class="hidden text-center py-10 text-label-sm text-[var(--Text-Muted)]">
+                    <span class="material-symbols-outlined text-4xl block mb-2">notifications_off</span>
+                    目前沒有通知
+                </div>
+                <div id="notif-error" class="hidden text-center py-10 text-label-sm text-[var(--Error)]">
+                    暫時無法載入通知
+                </div>
+                <div id="notif-loading" class="text-center py-10 text-label-sm text-[var(--Text-Muted)]">
+                    <span class="material-symbols-outlined text-4xl block mb-2 animate-pulse">hourglass_top</span>
+                    載入中...
+                </div>
+            </section>
+        </div><!-- /notifications-content -->
+    </main>
+
+    <script src="/static/nav.js"></script>
+    <script src="/static/login.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script>
+        // 設定 Marked
+        marked.setOptions({
+            breaks: true,
+            gfm: true
+        });
+
+        function renderPreview(content) {
+            if (!content) return "";
+            let cleanContent = content.replace(/@\[youtube\]\(([^)]+)\)/g, '');
+            let tmp = document.createElement("DIV");
+            tmp.innerHTML = cleanContent.trim().startsWith('<') ? cleanContent : marked.parse(cleanContent);
+            return tmp.textContent || tmp.innerText || "";
+        }
+
+        // 初始化導航欄
+        add_navbar([
+            { text: '論壇', href: '/forum_home' },
+            { text: '辯論大廳', href: '/debate_lobby' }
+        ]);
+
+        let self_profile = false;
+
+        async function initDashboard() {
+            try {
+                // 1. 解析網址取得要查看的 user_id
+                const pathParts = window.location.pathname.split('/');
+                const pageUserId = pathParts[pathParts.length - 1];
+
+                // 2. 獲取當前登入者資訊
+                const userRes = await fetch('/get_current_user');
+                const currentUser = await userRes.json();
+
+                console.log('Current User:', currentUser, 'Page User ID:', pageUserId);
+                if (currentUser.logged_in && currentUser.user_id == pageUserId || currentUser.username == pageUserId) {
+                    self_profile = true;
+                }
+
+                // 3. 獲取正在查看的頁面主人資訊
+                const profileRes = await fetch(`/get_user_profile/${pageUserId}`);
+                const profileData = await profileRes.json();
+
+                if (!profileData.exists) {
+                    document.getElementById('profile-name').innerText = "找不到該用戶";
+                    document.getElementById('my-articles-container').innerHTML = "<p class='text-center text-[var(--Text-Muted)] py-10'>該用戶不存在或已被移除。</p>";
+                    return;
+                }
+
+                // 渲染頁面主人資料
+                document.getElementById('profile-avatar').innerText = profileData.initial;
+                document.getElementById('profile-name').innerText = profileData.username;
+                const roleTag = document.getElementById('profile-role');
+                roleTag.innerText = profileData.is_official ? 'OFFICIAL' : 'MEMBER';
+                const roleDisplay = document.getElementById('profile-role-display');
+                if (roleDisplay) {
+                    roleDisplay.innerText = profileData.is_official ? '官方帳號' : '一般會員';
+                }
+                if (profileData.is_official) {
+                    roleTag.classList.remove('bg-[var(--Primary-10)]', 'text-[var(--Primary)]');
+                    roleTag.classList.add('bg-[var(--Primary)]', 'text-[var(--on-primary)]');
+                }
+
+                // 渲染段位與戰績資料
+                const rankContainer = document.getElementById('profile-debate-rank');
+                if (rankContainer && profileData.debate_stats) {
+                    const stats = profileData.debate_stats;
+                    const r = stats.rank || {};
+                    rankContainer.innerHTML = `
+                        <div class="flex flex-col items-center gap-1">
+                            <div class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${r.bg || 'bg-slate-500/10'} ${r.color || 'text-slate-400'} border border-[var(--Card-Border)]">
+                                <span class="material-symbols-outlined text-xs">${r.icon || 'workspace_premium'}</span>
+                                <span>${r.title || '拍桌有用嗎'} (${stats.elo})</span>
+                            </div>
+                            <div class="text-[10px] text-[var(--Text-Muted)] font-medium flex items-center gap-1 mt-1">
+                                <span>${stats.wins}勝 ${stats.losses}敗 ${stats.draws}和</span>
+                                ${stats.streak >= 2 ? `<span class="inline-flex items-center gap-0.5 px-1 py-0.2 bg-red-500/10 text-red-500 rounded text-[9px] font-bold ml-1"><span class="material-symbols-outlined text-[10px] animate-pulse">local_fire_department</span>${stats.streak} 連勝</span>` : ''}
+                            </div>
+                        </div>
+                    `;
+                }
+
+                document.title = `${profileData.username} 的儀表板 | 數學無法黨`;
+
+                // 4. 判斷是否為本人
+                const isOwner = currentUser.logged_in && (currentUser.user_id == pageUserId || currentUser.username == pageUserId);
+
+                // 根據是否為本人顯示不同的歡迎標語與隱藏功能
+                if (isOwner) {
+                    const welcomeTitle = document.getElementById('welcome-title');
+                    if (welcomeTitle) welcomeTitle.innerText = `歡迎回來，${profileData.username}`;
+                } else {
+                    const welcomeTitle = document.getElementById('welcome-title');
+                    if (welcomeTitle) welcomeTitle.innerText = `${profileData.username} 的儀表板`;
+                    // 隱藏只能本人使用的功能
+                    document.getElementById('sidebar-write-btn')?.classList.add('hidden');
+                    document.getElementById('mobile-sidebar-write-btn')?.classList.add('hidden');
+                    document.getElementById('profile-write-btn')?.classList.add('hidden');
+                }
+
+                // 5. 獲取該用戶的文章
+                const articlesRes = await fetch(`/get_user_articles_api/${pageUserId}`);
+                const articles = await articlesRes.json();
+
+                // 6. 獲取該用戶按讚的文章
+                const likedArticlesRes = await fetch(`/get_liked_articles_api/${pageUserId}`);
+                const likedArticles = await likedArticlesRes.json();
+
+                renderArticles(articles, isOwner, 'my-articles-container');
+                renderArticles(likedArticles, false, 'liked-articles-container', true);
+                updateStats(articles, likedArticles);
+                renderRecentArticles(articles);
+
+                // 本人時載入未讀通知數量
+                if (isOwner) refreshUnreadBadge();
+
+            } catch (error) {
+                console.error('Error loading dashboard:', error);
+            }
+        }
+
+        function switchTab(tab) {
+            // 切換按鈕樣式
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+            document.getElementById(`tab-${tab}`).classList.add('active');
+
+            // 切換內容顯示
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            document.getElementById(`content-${tab}`).classList.add('active');
+        }
+
+        function updateStats(articles, likedArticles) {
+            document.getElementById('stat-articles').innerText = articles.length;
+            const totalViews = articles.reduce((sum, article) => sum + (article.views || 0), 0);
+            document.getElementById('stat-views').innerText = totalViews;
+
+            // 計算總獲讚數 (自己文章得到的讚)
+            const totalLikesReceived = articles.reduce((sum, article) => sum + (Array.isArray(article.likes) ? article.likes.length : 0), 0);
+            document.getElementById('stat-likes').innerText = totalLikesReceived;
+        }
+
+        function renderArticles(articles, isOwner, containerId, isLikedSection = false) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+
+            if (articles.length === 0) {
+                if (isOwner && !isLikedSection) {
+                    container.innerHTML = `
+                        <div class="card p-8 text-center">
+                            <span class="material-symbols-outlined text-4xl text-[var(--Text-Muted)] mb-2">post_add</span>
+                            <p class="text-[var(--Text-Muted)] mb-4">你還沒有發布任何文章</p>
+                            <button onclick="window.location.href='/edit_article/new'" class="btn-primary rounded-lg px-4 py-2 font-label-md text-label-md">
+                                立即開始撰寫
+                            </button>
+                        </div>
+                    `;
+                } else {
+                    container.innerHTML = `
+                        <div class="card p-8 text-center">
+                            <span class="material-symbols-outlined text-4xl text-[var(--Text-Muted)] mb-2">inbox</span>
+                            <p class="text-[var(--Text-Muted)]">${isLikedSection ? '尚未收藏任何愛心文章' : '該用戶尚未發布任何文章'}</p>
+                        </div>
+                    `;
+                }
+                return;
+            }
+
+            articles.forEach(article => {
+                const card = document.createElement('div');
+                card.className = "card p-6";
+                card.innerHTML = `
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="flex items-center gap-3">
+                            ${article.disabled ? '<span class="text-label-sm font-label-sm bg-[var(--Error-10)] text-[var(--Error)] px-2 py-1 rounded">已隱藏</span>' : ''}
+                            ${article.pinned ? '<span class="text-label-sm font-label-sm bg-[var(--Primary)] text-[var(--on-primary)] px-2 py-1 rounded">置頂</span>' : ''}
+                            <span class="text-label-sm font-label-sm text-[var(--Text-Muted)]">${article.date}</span>
+                        </div>
+                        <div class="${self_profile ? 'flex' : 'hidden'} gap-2">
+                            <button onclick="window.location.href='/edit_article/${article.id}'" class="text-[var(--Text-Muted)] hover:text-[var(--Primary)] p-1 transition-colors" title="編輯">
+                                <span class="material-symbols-outlined text-[18px]">edit</span>
+                            </button>
+                            <button onclick="deleteArticle('${article.id}')" class="text-[var(--Text-Muted)] hover:text-[var(--Error)] p-1 transition-colors" title="刪除">
+                                <span class="material-symbols-outlined text-[18px]">delete</span>
+                            </button>
+                        </div>
+                    </div>
+                    <h3 class="font-headline-md text-headline-md text-[var(--Primary)] mb-3 hover:text-[var(--Secondary)] transition-colors">
+                        <a href="/forum_article/${article.id}">${article.title}</a>
+                    </h3>
+                    <p class="text-body-md text-[var(--Text-Muted)] mb-6 line-clamp-2">
+                        ${renderPreview(article.content)}
+                    </p>
+                    <div class="flex items-center gap-4 text-label-sm font-label-sm text-[var(--Text-Muted)]">
+                        <span class="flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[14px]">visibility</span>
+                            ${article.views || 0}
+                        </span>
+                        <span class="flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[14px]">chat_bubble</span>
+                            ${article.comments ? article.comments.reduce((sum, c) => sum + 1 + (c.replies ? c.replies.length : 0), 0) : 0}
+                        </span>
+                        <span class="flex items-center gap-1 text-[var(--Error)]">
+                            <span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1">favorite</span>
+                            ${Array.isArray(article.likes) ? article.likes.length : 0}
+                        </span>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function renderRecentArticles(articles) {
+            const container = document.getElementById('recent-articles-list');
+            container.innerHTML = '';
+
+            if (articles.length === 0) {
+                container.innerHTML = `<p class="text-label-sm font-label-sm text-[var(--Text-Muted)] text-center py-4">尚無文章</p>`;
+                return;
+            }
+
+            // 只取最近 3 篇
+            const recentArticles = articles.slice(0, 3);
+            recentArticles.forEach(article => {
+                const item = document.createElement('div');
+                item.className = "flex items-start gap-3 p-3 rounded-lg hover:bg-[var(--Card-Bg)] transition-colors cursor-pointer";
+                item.onclick = () => window.location.href = `/forum_article/${article.id}`;
+                item.innerHTML = `
+                    <div class="w-2 h-2 rounded-full bg-[var(--Primary)] mt-2 flex-shrink-0"></div>
+                    <div class="flex flex-col">
+                        <h4 class="text-label-md font-label-md text-[var(--Text)] line-clamp-1">${article.title}</h4>
+                        <span class="text-label-sm font-label-sm text-[var(--Text-Muted)] mt-1">${article.date}</span>
+                    </div>
+                `;
+                container.appendChild(item);
+            });
+        }
+
+        async function deleteArticle(articleId) {
+            // 1. 確認視窗
+            if (!confirm("確定要刪除這篇文章嗎？此動作無法復原。")) {
+                return;
+            }
+
+            try {
+                // 2. 發送刪除請求
+                const response = await fetch('/delete_article', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ article_id: articleId })
+                });
+
+                const result = await response.json();
+
+                // 3. 處理結果
+                if (result.success) {
+                    alert('文章已刪除！');
+                    // 重新載入畫面以更新列表
+                    initDashboard();
+                } else {
+                    alert('刪除失敗：' + (result.message || '未知錯誤'));
+                }
+            } catch (error) {
+                console.error('Error deleting article:', error);
+                alert('發生錯誤，請稍後再試。');
+            }
+        }
+
+        document.getElementById('share-btn').addEventListener('click', async () => {
+            const shareData = {
+                text: '來自數無論壇的用戶\n',
+                url: window.location.href
+            };
+            try {
+                if (navigator.share) {
+                    await navigator.share(shareData);
+                } else {
+                    await navigator.clipboard.writeText(window.location.href);
+                    alert('已將主頁連結複製到剪貼簿！');
+                }
+            } catch (err) { console.log(err); }
+        });
+
+        initDashboard();
+
+        // ==================== 通知中心 - 檢視切換 ====================
+        let notifViewLoaded = false;
+
+        function switchView(view) {
+            const dashContent = document.getElementById('dashboard-content');
+            const notifContent = document.getElementById('notifications-content');
+
+            // 切換內容
+            if (view === 'notifications') {
+                dashContent.classList.add('hidden');
+                notifContent.classList.remove('hidden');
+            } else {
+                notifContent.classList.add('hidden');
+                dashContent.classList.remove('hidden');
+            }
+
+            // 切換側欄 active 狀態（桌機 + 手機）
+            ['nav-', 'mnav-'].forEach(function(prefix) {
+                const dashBtn = document.getElementById(prefix + 'dashboard');
+                const notifBtn = document.getElementById(prefix + 'notifications');
+                if (!dashBtn || !notifBtn) return;
+                if (view === 'notifications') {
+                    dashBtn.className = 'text-[var(--Text-Muted)] hover:bg-[var(--Interaction-Bg)] flex items-center gap-3 px-4 py-3 transition-colors relative';
+                    notifBtn.className = 'btn-primary px-4 py-3 flex items-center gap-3 relative';
+                } else {
+                    notifBtn.className = 'text-[var(--Text-Muted)] hover:bg-[var(--Interaction-Bg)] flex items-center gap-3 px-4 py-3 transition-colors relative';
+                    dashBtn.className = 'btn-primary px-4 py-3 flex items-center gap-3 relative';
+                }
+            });
+
+            // 首次進入通知頁時載入
+            if (view === 'notifications' && !notifViewLoaded) {
+                loadNotifications();
+                notifViewLoaded = true;
+            }
+        }
+
+        async function refreshUnreadBadge() {
+            try {
+                const res = await fetch('/api/notifications/unread_count');
+                const data = await res.json();
+                const badge = document.getElementById('notif-badge');
+                const badgeMobile = document.getElementById('notif-badge-mobile');
+                if (data.success && data.unread > 0) {
+                    const text = data.unread > 99 ? '99+' : String(data.unread);
+                    if (badge) { badge.textContent = text; badge.classList.remove('hidden'); }
+                    if (badgeMobile) { badgeMobile.textContent = text; badgeMobile.classList.remove('hidden'); }
+                } else {
+                    if (badge) badge.classList.add('hidden');
+                    if (badgeMobile) badgeMobile.classList.add('hidden');
+                }
+            } catch (err) {
+                console.error('refreshUnreadBadge error:', err);
+            }
+        }
+
+        async function loadNotifications() {
+            const loading = document.getElementById('notif-loading');
+            const empty = document.getElementById('notif-empty');
+            const error = document.getElementById('notif-error');
+            const list = document.getElementById('notif-list');
+            if (loading) loading.classList.remove('hidden');
+            if (empty) empty.classList.add('hidden');
+            if (error) error.classList.add('hidden');
+            if (list) list.innerHTML = '';
+
+            try {
+                const res = await fetch('/api/notifications');
+                const data = await res.json();
+                if (loading) loading.classList.add('hidden');
+
+                if (!data.success) {
+                    if (error) error.classList.remove('hidden');
+                    return;
+                }
+
+                const notes = data.notifications || [];
+                if (notes.length === 0) {
+                    if (empty) empty.classList.remove('hidden');
+                    return;
+                }
+
+                renderNotifList(notes);
+            } catch (err) {
+                console.error('loadNotifications error:', err);
+                if (loading) loading.classList.add('hidden');
+                if (error) error.classList.remove('hidden');
+            }
+        }
+
+        function renderNotifList(notes) {
+            const list = document.getElementById('notif-list');
+            if (!list) return;
+            list.innerHTML = '';
+
+            notes.forEach(function(n) {
+                const isUnread = !n.read;
+                const item = document.createElement('div');
+                item.className = 'flex items-start gap-4 p-4 rounded-lg transition-colors cursor-pointer hover:bg-[var(--Interaction-Bg)]' +
+                    (isUnread ? ' bg-[var(--Primary-10)] border-l-4 border-[var(--Primary)]' : ' border-l-4 border-transparent');
+
+                const icon = document.createElement('span');
+                icon.className = 'material-symbols-outlined text-[var(--Primary)] mt-0.5 flex-shrink-0 text-2xl';
+                icon.style.fontVariationSettings = "'FILL' 1";
+                icon.textContent = n.type === 'like' ? 'favorite' : 'chat_bubble';
+
+                const wrapper = document.createElement('div');
+                wrapper.className = 'flex flex-col flex-grow min-w-0';
+
+                const title = document.createElement('span');
+                title.className = 'text-label-md font-label-md text-[var(--Text)] line-clamp-1' + (isUnread ? ' font-bold' : '');
+                title.textContent = n.title;
+
+                const meta = document.createElement('span');
+                meta.className = 'text-label-sm text-[var(--Text-Muted)] mt-1';
+                if (n.created_at) {
+                    const d = new Date(n.created_at);
+                    meta.textContent = d.toLocaleDateString('zh-TW', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                }
+
+                wrapper.appendChild(title);
+                wrapper.appendChild(meta);
+                item.appendChild(icon);
+                item.appendChild(wrapper);
+
+                item.addEventListener('click', function() {
+                    if (n.link) window.location.href = n.link;
+                    if (isUnread) {
+                        fetch('/api/notifications/mark_read', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ notification_id: n.id })
+                        }).catch(function(err) { console.error('mark_read error:', err); });
+                    }
+                });
+
+                list.appendChild(item);
+            });
+        }
+
+        async function markAllRead() {
+            try {
+                const res = await fetch('/api/notifications/mark_all_read', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                const data = await res.json();
+                if (data.success) {
+                    await loadNotifications();
+                    await refreshUnreadBadge();
+                }
+            } catch (err) {
+                console.error('markAllRead error:', err);
+            }
+        }
+
+        // Mobile Sidebar Toggle
+        function toggleMobileSidebar() {
+            const sidebar = document.getElementById('mobile-sidebar');
+            const backdrop = document.getElementById('mobile-sidebar-backdrop');
+            const body = document.body;
+            const isOpen = !sidebar.classList.contains('-translate-x-full');
+
+            if (isOpen) {
+                sidebar.classList.remove('translate-x-0');
+                sidebar.classList.add('-translate-x-full');
+                backdrop.classList.add('invisible');
+                backdrop.classList.remove('opacity-100');
+                backdrop.classList.add('opacity-0');
+                body.classList.remove('mobile-sidebar-open');
+            } else {
+                sidebar.classList.remove('hidden', '-translate-x-full');
+                // Force reflow for animation
+                sidebar.offsetHeight;
+                sidebar.classList.add('translate-x-0');
+                backdrop.classList.remove('invisible');
+                backdrop.classList.remove('opacity-0');
+                // Force reflow
+                backdrop.offsetHeight;
+                backdrop.classList.add('opacity-100');
+                body.classList.add('mobile-sidebar-open');
+            }
+        }
+    </script>
+</body>
+</html>

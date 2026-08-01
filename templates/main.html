@@ -1,0 +1,191 @@
+<!-- 
+用途,顏色建議,色碼 (建議值),視覺效果
+主色 (Primary),水彩質感深藍,#3A7CA5,用於導覽列、按鈕、重點圖示。
+輔助色 (Secondary),天空亮藍,#81B2D1,用於標籤、Hover 效果、裝飾性區塊。
+背景色 (Background),淺暖灰 / 珍珠白,#F2F2F2,作為網頁大面積底色，減輕眼睛負擔。
+文字色 (Text),深石墨藍,#2C3E50,確保閱讀對比度，比純黑更具質感。
+強調色 (Accent),純白色,#FFFFFF,用於卡片底色、深色按鈕上的文字。
+ -->
+
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="google-site-verification" content="Oqd9Tgyw0QceZGlWs_9Dd9l0CTGbSJG9K7cF0NBG49g" />
+    <title>數學無法黨 | MATHEMATIC UNSTOPPABLE PARTY</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Libertinus+Serif:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&family=Zen+Maru+Gothic&display=swap"
+        rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=BIZ+UDPMincho&family=Libertinus+Serif:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&family=Zen+Maru+Gothic&display=swap"
+        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Antique+B1&display=swap" rel="stylesheet">
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" />
+    <link rel="stylesheet" href="static/style.css">
+    <link rel="icon" href="/static/favicon.ico">
+    <style>
+        .people_img {
+            font-size: 48px;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- fixed 固定導覽列在最上方 不隨視窗滾動移動 -->
+    <nav id="navbar" class="fixed z-[100] w-full flex items-center justify-center">
+    </nav>
+
+    <!-- relative 它讓這個 section 成為內部子元素的「參考座標」。 overflow-hidden 裁切超出範圍的內容 -->
+    <section id="hero" class="min-h-screen flex flex-col justify-center px-6 md:px-12 relative overflow-hidden">
+        <div class="mx-auto w-full pt-24 pb-12 max-w-7xl">
+
+            <h1 class="text-main hero-title mb-8 scroll-reveal">
+                以最簡潔的語言
+                <br />
+                描繪最<span class="secondary-color">複雜</span>的世界
+            </h1>
+            <div class="grid md:grid-cols-2 gap-12 items-end scroll-reveal">
+                <p class="text-xl text-gray-500 leading-relaxed">
+                    反思權力與制度，超越陳舊與封建。
+                    <br />
+                    秉持哲學思維及科學嚴謹，在這片土地上共創繁榮的未來。
+                </p>
+                <div class="flex flex-col items-start md:items-end space-y-4">
+                    <div class="text-sm text-gray-500 tracking-wider">EST. 2025 / TAIPEI, ROC</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="vision" class="flex flex-col justify-center px-6 md:px-12 mt-2 mb-20">
+        <div class="max-w-7xl mx-auto w-full pt-20 border-t border-gray-400">
+            <div class="flex flex-row items-end justify-between mb-10">
+                <h2 class="text-4xl md:text-5xl text-main font-black">願景</h2>
+                <p class="text-gray-500 text-sm md:text-base">/ 我們的願景</p>
+            </div>
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="card flex flex-col justify-center rounded-[30px]">
+                    <span class="text-xl md:text-2xl primary-color font-bold mt-4">01</span>
+                    <h3 class="text-2xl md:text-4xl mt-2 md:mt-4 text-main font-bold">暢所欲言</h3>
+                    <p class="mt-4 mb-6 md:mt-8 md:mb-8 text-gray-500 text-base md:text-xl leading-relaxed">
+                        鼓勵黨員間任何形式的討論、發表不同意見，在不同價值觀中凝聚社會共識。
+                    </p>
+                </div>
+                <div class="grid grid-row-2 gap-6">
+                    <div class="card flex flex-col justify-center rounded-[30px]">
+                        <span class="text-xl primary-color font-bold mt-4">02</span>
+                        <h3 class="text-2xl md:text-3xl text-main mt-2 font-bold">公平機會</h3>
+                        <p class="text-gray-500 mt-4 mb-6 leading-relaxed">不因為黨員的宗教、種族、階級、立場而有差別待遇。</p>
+                    </div>
+
+                    <div class="card flex flex-col justify-center rounded-[30px]">
+                        <span class="text-xl primary-color font-bold mt-4">03</span>
+                        <h3 class="text-2xl md:text-3xl text-main mt-2 font-bold">公共參與</h3>
+                        <p class="text-gray-500 mt-4 mb-6 leading-relaxed">積極參與社會事件討論，將繁雜的公共議題簡化，使每一位公民均能參與。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="people" class="flex flex-col justify-center px-6 md:px-12 mt-2 mb-20">
+        <div class="border-t border-gray-400 max-w-7xl mx-auto w-full pt-20">
+            <div class="flex flex-row items-end justify-between mb-10">
+                <h2 class="text-4xl md:text-5xl text-main font-black">核心成員</h2>
+                <div class="space-x-2">
+                    <button id="go-left-btn"
+                        class="text-xl card text-main px-4 py-2 font-bold text-gray-500 rounded-full hover:border-[var(--Primary)] transition-colors">←</button>
+                    <button id="go-right-btn"
+                        class="text-xl card text-main px-4 py-2 font-bold text-gray-500 rounded-full hover:border-[var(--Primary)] transition-colors">→</button>
+                </div>
+            </div>
+            <div id="people_container" class="flex flex-row space-x-6 pb-2" style="overflow: auto;">
+                <div class="flex flex-row space-x-6">
+                    <div class="card group w-64 flex flex-col justify-center items-center inline-block text-center rounded-[30px]">
+                        <div class="w-28 h-28 mt-6 mb-4 people_img bg-main group-hover:scale-110 transition-transform duration-500">
+                            🍍</div>
+                        <h4 class="secondary-color text-xl font-bold">鳳梨</h4>
+                        <h3 class="text-2xl text-main font-bold mb-2">Johnson</h3>
+                        <p class="text-gray-600 mb-6 text-sm px-6 leading-relaxed">唉呦~<br>是不是想認識我？</p>
+                    </div>
+                </div>
+                <div class="flex flex-row space-x-6">
+                    <div class="card group w-64 flex flex-col justify-center items-center inline-block text-center rounded-[30px]">
+                        <div class="w-28 h-28 mt-6 mb-4 people_img bg-main group-hover:scale-110 transition-transform duration-500">
+                            🥔</div>
+                        <h4 class="secondary-color text-xl font-bold">馬鈴薯</h4>
+                        <h3 class="text-2xl text-main font-bold mb-2">Chester</h3>
+                        <p class="text-gray-600 mb-6 text-sm px-6 leading-relaxed">事出必有因<br>若非其無因</p>
+                    </div>
+                </div>
+                <div class="flex flex-row space-x-6">
+                    <div class="card group w-64 flex flex-col justify-center items-center inline-block text-center rounded-[30px]">
+                        <div class="w-28 h-28 mt-6 mb-4 people_img bg-main group-hover:scale-110 transition-transform duration-500">
+                            🗑️</div>
+                        <h4 class="secondary-color text-xl font-bold">垃圾桶</h4>
+                        <h3 class="text-2xl text-main font-bold mb-2">Xuan</h3>
+                        <p class="text-gray-600 mb-6 text-sm px-6 leading-relaxed">-</p>
+                    </div>
+                </div>
+                <div class="flex flex-row space-x-6">
+                    <div class="card group w-64 flex flex-col justify-center items-center inline-block text-center rounded-[30px]">
+                        <div class="w-28 h-28 mt-6 mb-4 people_img bg-main group-hover:scale-110 transition-transform duration-500">
+                            🐻‍❄️</div>
+                        <h4 class="secondary-color text-xl font-bold">北極熊</h4>
+                        <h3 class="text-2xl text-main font-bold mb-2">Charlie</h3>
+                        <p class="text-gray-600 mb-6 text-sm px-6 leading-relaxed">-</p>
+                    </div>
+                </div>
+                <div class="flex flex-row space-x-6">
+                    <div class="card group w-64 flex flex-col justify-center items-center inline-block text-center rounded-[30px]">
+                        <div class="w-28 h-28 mt-6 mb-4 people_img bg-main group-hover:scale-110 transition-transform duration-500">
+                            🚨</div>
+                        <h4 class="secondary-color text-xl font-bold">逃生出口的指示燈</h4>
+                        <h3 class="text-2xl text-main font-bold mb-2">Okaj</h3>
+                        <p class="text-gray-600 mb-6 text-sm px-6 leading-relaxed">昂首觀螢幕<br>項為之強</p>
+                    </div>
+                </div>
+                <div class="flex flex-row space-x-6">
+                    <div class="card group w-64 flex flex-col justify-center items-center inline-block text-center rounded-[30px]">
+                        <div class="w-28 h-28 mt-6 mb-4 people_img bg-main group-hover:scale-110 transition-transform duration-500">
+                            😷</div>
+                        <h4 class="secondary-color text-xl font-bold">自動落下的氧氣面罩</h4>
+                        <h3 class="text-2xl text-main font-bold mb-2">Alexander</h3>
+                        <p class="text-gray-600 mb-6 text-sm px-6 leading-relaxed">我喜歡左邊那個<br></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="flex flex-col justify-center px-6 md:px-12 mt-2 mb-20">
+        <div class="border-t border-gray-400 max-w-7xl mx-auto w-full pt-20 text-center">
+            <p class="text-gray-500 text-sm">&copy; 2026 數學無法黨 All rights reserved</p>
+            <div class="mt-4 flex justify-center items-center gap-4">
+                <a href="/about" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">網站由來</a>
+                <span class="text-gray-400 text-xs">•</span>
+                <a href="/privacy_policy" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">隱私權聲明</a>
+            </div>
+        </div>
+    </footer>
+
+    <script src="static/nav.js"></script>
+    <script src="static/login.js"></script>
+    <script>
+        add_navbar([
+            { href: '#vision', text: '願景' },
+            { href: '#people', text: '核心成員' },
+            { href: '/forum_home', text: '論壇' },
+            { href: '/debate_lobby', text: '辯論大廳' },
+        ]);
+    </script>
+    <script src="static/reveal.js"></script>
+</body>
+
+</html>

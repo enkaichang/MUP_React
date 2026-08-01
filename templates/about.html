@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>網站由來 | 數學無法黨</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Antique+B1&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
+    <link rel="stylesheet" href="static/style.css">
+    <link rel="icon" href="/static/favicon.ico">
+    <style>
+        body {
+            background-color: var(--Background);
+        }
+
+        .origin-section .section-num {
+            color: var(--Primary);
+            font-weight: 800;
+            opacity: 0.6;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- fixed 固定導覽列 -->
+    <nav id="navbar" class="fixed z-[100] w-full flex items-center justify-center"></nav>
+    <script src="static/nav.js"></script>
+    <script src="static/login.js"></script>
+    <script>
+        add_navbar([{ href: '/debate_lobby', text: '辯論大廳' }], { search: true });
+    </script>
+
+    <main class="max-w-4xl mx-auto px-6 md:px-12 pt-32 pb-12">
+        <!-- 標題區 -->
+        <div class="mb-10">
+            <h1 class="text-main hero-title text-4xl md:text-6xl font-black mb-4">網站由來</h1>
+            <p class="text-gray-400 text-sm md:text-base tracking-wider">SITE ORIGIN & HISTORY / 數學無法黨</p>
+        </div>
+
+        <!-- 各章節 -->
+        <div class="origin-section space-y-6">
+
+            <section class="card rounded-[30px]">
+                <div class="flex items-baseline gap-3 mb-3">
+                    <span class="section-num text-xl">01</span>
+                    <h2 class="text-2xl md:text-3xl text-main font-bold">網站初期</h2>
+                </div>
+                <p class="text-gray-600 leading-relaxed">
+                    網站開發者 <strong>Okaj</strong> 在 2025 初自學HTML、CSS，為黨主席 <strong>奇異果</strong> 開發了一套功能陽春的社群網站，然而黨主席 <strong>奇異果</strong> 有眼不識泰山，竟打槍當時為初學者的 <strong>Okaj</strong>，使網站計劃暫時擱置。
+                </p>
+                <p class="text-gray-600 leading-relaxed mt-4">
+                    2025 年暑假數學無法黨組織架構逐漸成形，因此黨內萌生了「發揚吾黨精神」的想法，於是 <strong>Okaj</strong> 憑藉著生疏的全端技術並由Google Gemini 輔助，連滾帶爬地開發出第一版數學無法黨網站。
+                </p>
+            </section>
+
+            <section class="card rounded-[30px]">
+                <div class="flex items-baseline gap-3 mb-3">
+                    <span class="section-num text-xl">02</span>
+                    <h2 class="text-2xl md:text-3xl text-main font-bold">第二版網站</h2>
+                </div>
+                <p class="text-gray-600 leading-relaxed">
+                    由於第一版網站內部程式混亂、資料儲存效率低。2026年寒假已被黨中央升格為「沒有職位」<strong>Okaj</strong>，開始著手基於舊網站架構、大型語言模型輔助開發出了第二版網站。
+                </p>
+                <p class="text-gray-600 leading-relaxed mt-4">
+                    雖然第二版網站解決了大部分程式碼混亂及資料儲存問題，但對於一次處理大量資料效率依然偏低，再者，網站功能與主流社群軟體高度疊合，未能成功吸引用戶。
+                </p>
+            </section>
+
+            <section class="card rounded-[30px]">
+                <div class="flex items-baseline gap-3 mb-3">
+                    <span class="section-num text-xl">03</span>
+                    <h2 class="text-2xl md:text-3xl text-main font-bold">第三版網站（此網站）</h2>
+                </div>
+                <p class="text-gray-600 leading-relaxed">
+                    為了吸引更多用戶，第三版網站捨棄帶有政治意味的黨徽，並將資料移往雲端，提高資料儲存效率的同時亦保障資料安全。
+                </p>
+                <p class="text-gray-600 leading-relaxed mt-4">
+                    開發者 <strong>Okaj</strong> 為了<span class="line-through text-gray-400">偷懶</span> 開發效率及品質，已將大部分開發交給 AI Agent。為了做出與主流社群媒體的區隔，增加了甚多獨佔功能（辯論區、以後再說），目標要減少臺灣族群對立、同溫層，並提供一個平台讓民眾討論公共議題。
+                </p>
+            </section>
+
+        </div>
+
+        <div class="mt-10 text-center">
+            <a href="/forum_home" class="btn btn-primary inline-flex">返回論壇首頁</a>
+        </div>
+    </main>
+
+    <footer class="flex flex-col justify-center px-6 mt-2 mb-20">
+        <div class="max-w-7xl mx-auto w-full pt-20 text-center">
+            <p class="text-gray-400 text-sm">&copy; 2026 數學無法黨 All rights reserved</p>
+            <div class="mt-4 flex justify-center items-center gap-4">
+                <a href="/about" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">網站由來</a>
+                <span class="text-gray-400 text-xs">•</span>
+                <a href="/privacy_policy" class="text-gray-400 hover:text-[var(--Primary)] transition-colors text-sm underline-offset-4 hover:underline">隱私權聲明</a>
+            </div>
+        </div>
+    </footer>
+
+</body>
+
+</html>
