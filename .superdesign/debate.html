@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="h-full antialiased">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>數學無法黨 - 數位辯論場</title>
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/db14dcec-61c1-4502-b9b9-0d891025a239" as="document">
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/55650dc1-8e79-40c6-b997-facd7bae41ab" as="document">
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/8ebbbfcb-1006-4f43-83b8-ec9e2125d090" as="document">
+  <meta name="view-transition" content="same-origin">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    
+    :root {
+      --background: #0a0a0a;
+      --foreground: #ededed;
+      --primary: #3A7CA5;
+      --muted-foreground: #a1a1aa;
+      --card-bg: #111111;
+      --border: #1f2937;
+      --success: #10b981;
+      --error: #ef4444;
+    }
+
+    body {
+      background: var(--background);
+      color: var(--foreground);
+      font-family: 'Inter', sans-serif;
+    }
+
+    .font-display {
+      font-family: 'Inter', sans-serif;
+      letter-spacing: -0.05em;
+    }
+
+    @view-transition {
+      navigation: auto;
+    }
+
+    ::view-transition-old(main-nav),
+    ::view-transition-new(main-nav) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+
+    ::view-transition-old(main-content) {
+      animation: 0.25s ease-out both fade-out;
+    }
+    ::view-transition-new(main-content) {
+      animation: 0.25s ease-in 0.1s both fade-in;
+    }
+
+    @keyframes fade-out {
+      from { opacity: 1; }
+      to { opacity: 0; }
+    }
+    @keyframes fade-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .diagonal-split {
+      background: linear-gradient(105deg, var(--success) 0%, var(--success) 50%, var(--error) 50.1%, var(--error) 100%);
+    }
+  </style>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            background: 'var(--background)',
+            foreground: 'var(--foreground)',
+            primary: 'var(--primary)',
+            'muted-foreground': 'var(--muted-foreground)',
+            'card-bg': 'var(--card-bg)',
+            border: 'var(--border)',
+            success: 'var(--success)',
+            error: 'var(--error)',
+          },
+        }
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="min-h-screen flex flex-col bg-background text-foreground">
+    <!-- Persistent Navigation Bar -->
+    <nav style="view-transition-name: main-nav" class="sticky top-0 z-[100] w-full px-6 py-4 flex items-center justify-between text-sm font-medium tracking-tight bg-background border-b border-border">
+      <div class="flex items-center gap-10">
+        <a id="nav-logo-link" href="https://p.superdesign.dev/draft/db14dcec-61c1-4502-b9b9-0d891025a239" class="flex items-center gap-3 group">
+          <div class="w-10 h-10 bg-primary rounded-lg flex items-center justify-center text-white font-bold text-xl">
+            Σ
+          </div>
+          <div class="hidden sm:flex flex-col">
+            <span class="font-bold text-lg group-hover:text-primary transition-colors leading-tight font-display">
+              數學無法黨
+            </span>
+            <span class="text-[8px] text-muted-foreground tracking-[0.15em] font-medium mt-[1px] uppercase">
+              Mathematic Unstoppable Party
+            </span>
+          </div>
+        </a>
+        
+        <div class="hidden md:flex items-center gap-8 text-muted-foreground">
+          <a id="nav-forum-link" href="https://p.superdesign.dev/draft/db14dcec-61c1-4502-b9b9-0d891025a239" class="hover:text-foreground transition-colors">論壇</a>
+          <a id="nav-debate-link" href="https://p.superdesign.dev/draft/55650dc1-8e79-40c6-b997-facd7bae41ab" class="text-foreground font-bold">辯論</a>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-4 sm:gap-6">
+        <div class="relative">
+          <iconify-icon icon="lucide:bell" class="text-xl text-muted-foreground hover:text-foreground cursor-pointer transition-colors"></iconify-icon>
+          <span class="absolute -top-1 -right-1 w-2 h-2 bg-primary rounded-full animate-pulse"></span>
+        </div>
+        <a id="nav-login-link" href="https://p.superdesign.dev/draft/8ebbbfcb-1006-4f43-83b8-ec9e2125d090" class="px-4 py-2 sm:px-5 sm:py-2.5 bg-foreground text-black hover:bg-primary hover:text-white rounded-lg transition-all duration-300 font-bold">
+          登入
+        </a>
+      </div>
+    </nav>
+
+    <main style="view-transition-name: main-content" class="flex-grow w-full max-w-7xl mx-auto px-6 md:px-12 py-16">
+      <!-- Debate Hero Header -->
+      <div class="mb-16">
+        <div class="flex items-center gap-3 mb-6">
+          <div class="px-3 py-1 bg-error/10 text-error text-[10px] font-bold uppercase tracking-widest rounded-full border border-error/20">
+            進行中辯論
+          </div>
+          <span class="text-[10px] text-muted-foreground font-bold uppercase tracking-[0.3em]">/ LIVE SESSION</span>
+        </div>
+        
+        <h1 class="text-4xl md:text-6xl font-bold tracking-tighter leading-tight font-display mb-8">
+          數位貨幣是否應完全取代<span class="text-primary">實體法幣</span>？
+        </h1>
+
+        <!-- Voting Progress Bar -->
+        <div class="w-full h-12 bg-card-bg rounded-2xl border border-border overflow-hidden relative flex mb-6">
+          <div class="h-full bg-success/20 w-[65%] flex items-center px-6 transition-all duration-1000">
+            <span class="text-success font-bold">支持 (65%)</span>
+          </div>
+          <div class="h-full bg-error/20 w-[35%] flex items-center justify-end px-6 transition-all duration-1000">
+            <span class="text-error font-bold">反對 (35%)</span>
+          </div>
+          <div class="absolute top-0 left-[65%] w-px h-full bg-border z-10"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 text-sm text-muted-foreground">
+          <div class="flex items-center gap-6">
+            <span class="flex items-center gap-2"><iconify-icon icon="lucide:users" class="text-primary"></iconify-icon> 2,842 位參與者</span>
+            <span class="flex items-center gap-2"><iconify-icon icon="lucide:clock" class="text-primary"></iconify-icon> 剩餘 3天 14小時</span>
+          </div>
+          <div class="flex gap-2">
+            <button id="vote-pro-btn" class="px-6 py-2 bg-success text-white rounded-xl font-bold hover:scale-105 transition-transform">投下支持票</button>
+            <button id="vote-con-btn" class="px-6 py-2 bg-error text-white rounded-xl font-bold hover:scale-105 transition-transform">投下反對票</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Debate Arena -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <!-- Pro Section -->
+        <section class="space-y-6">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-2xl font-bold font-display flex items-center gap-2">
+              <iconify-icon icon="lucide:check-circle-2" class="text-success"></iconify-icon>
+              支持觀點
+            </h2>
+            <span class="text-xs text-muted-foreground font-medium">124 則論述</span>
+          </div>
+
+          <article class="bg-card-bg border border-border rounded-[2rem] p-8 space-y-4 hover:border-success/30 transition-colors group">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-sm">🧬</div>
+              <div>
+                <p class="text-sm font-bold">AlgoMaster</p>
+                <p class="text-[10px] text-muted-foreground">數位經濟學家</p>
+              </div>
+            </div>
+            <h3 class="text-xl font-semibold leading-snug group-hover:text-success transition-colors">
+              數位貨幣能大幅降低交易摩擦成本，並實現可編程的自動化稅收。
+            </h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">
+              目前的實體法幣在跨境清算中存在極高延遲。透過區塊鏈技術，我們可以將貨幣政策直接嵌入代碼，提升國家治理效率...
+            </p>
+            <div class="pt-4 flex items-center justify-between border-t border-border">
+              <div class="flex gap-4">
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-success transition-colors">
+                  <iconify-icon icon="lucide:thumbs-up"></iconify-icon> 842
+                </button>
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors">
+                  <iconify-icon icon="lucide:message-circle"></iconify-icon> 24
+                </button>
+              </div>
+              <a href="#argument-detail" class="text-xs font-bold text-success">閱讀全文 &rarr;</a>
+            </div>
+          </article>
+
+          <article class="bg-card-bg border border-border rounded-[2rem] p-8 space-y-4 hover:border-success/30 transition-colors group">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-sm">🧩</div>
+              <div>
+                <p class="text-sm font-bold">LogicalNode</p>
+                <p class="text-[10px] text-muted-foreground">系統架構師</p>
+              </div>
+            </div>
+            <h3 class="text-xl font-semibold leading-snug group-hover:text-success transition-colors">
+              追蹤非法洗錢的最佳利器：數位足跡的透明化。
+            </h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">
+              現金是地下經濟的溫床。數位貨幣的帳本公開特性將使大規模賄賂與非法金流無所遁形，這是數學對正義的貢獻...
+            </p>
+            <div class="pt-4 flex items-center justify-between border-t border-border">
+              <div class="flex gap-4">
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-success transition-colors">
+                  <iconify-icon icon="lucide:thumbs-up"></iconify-icon> 521
+                </button>
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors">
+                  <iconify-icon icon="lucide:message-circle"></iconify-icon> 15
+                </button>
+              </div>
+              <a href="#argument-detail" class="text-xs font-bold text-success">閱讀全文 &rarr;</a>
+            </div>
+          </article>
+        </section>
+
+        <!-- Con Section -->
+        <section class="space-y-6">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-2xl font-bold font-display flex items-center gap-2">
+              <iconify-icon icon="lucide:x-circle" class="text-error"></iconify-icon>
+              反對觀點
+            </h2>
+            <span class="text-xs text-muted-foreground font-medium">86 則論述</span>
+          </div>
+
+          <article class="bg-card-bg border border-border rounded-[2rem] p-8 space-y-4 hover:border-error/30 transition-colors group">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-sm">👤</div>
+              <div>
+                <p class="text-sm font-bold">PrivacyShield</p>
+                <p class="text-[10px] text-muted-foreground">人權觀察員</p>
+              </div>
+            </div>
+            <h3 class="text-xl font-semibold leading-snug group-hover:text-error transition-colors">
+              數位貨幣將導致「金融全景監獄」，隱私權將蕩然無存。
+            </h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">
+              一旦所有交易都數位化，政府或大型機構將能完全監測個人的消費行為。現金代表的是交易的匿名權，這是自由的底線...
+            </p>
+            <div class="pt-4 flex items-center justify-between border-t border-border">
+              <div class="flex gap-4">
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-error transition-colors">
+                  <iconify-icon icon="lucide:thumbs-up"></iconify-icon> 1,204
+                </button>
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors">
+                  <iconify-icon icon="lucide:message-circle"></iconify-icon> 68
+                </button>
+              </div>
+              <a href="#argument-detail" class="text-xs font-bold text-error">閱讀全文 &rarr;</a>
+            </div>
+          </article>
+
+          <article class="bg-card-bg border border-border rounded-[2rem] p-8 space-y-4 hover:border-error/30 transition-colors group">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center text-sm">⛈️</div>
+              <div>
+                <p class="text-sm font-bold">CyberSkeptic</p>
+                <p class="text-[10px] text-muted-foreground">網路安全專家</p>
+              </div>
+            </div>
+            <h3 class="text-xl font-semibold leading-snug group-hover:text-error transition-colors">
+              系統性風險：當斷網或斷電發生時，數位貨幣將毫無價值。
+            </h3>
+            <p class="text-muted-foreground text-sm leading-relaxed">
+              依賴脆弱的數位基礎建設是極大的戰略錯誤。在極端環境下，實體貨幣是唯一的通用媒介，放棄它等於放棄社會韌性...
+            </p>
+            <div class="pt-4 flex items-center justify-between border-t border-border">
+              <div class="flex gap-4">
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-error transition-colors">
+                  <iconify-icon icon="lucide:thumbs-up"></iconify-icon> 442
+                </button>
+                <button class="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors">
+                  <iconify-icon icon="lucide:message-circle"></iconify-icon> 31
+                </button>
+              </div>
+              <a href="#argument-detail" class="text-xs font-bold text-error">閱讀全文 &rarr;</a>
+            </div>
+          </article>
+        </section>
+      </div>
+
+      <!-- Floating Action Button for Mobile -->
+      <div class="fixed bottom-8 right-8 z-[60] lg:hidden">
+        <button id="add-argument-btn" class="w-16 h-16 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all">
+          <iconify-icon icon="lucide:plus" class="text-3xl"></iconify-icon>
+        </button>
+      </div>
+    <!-- Live Debate Lobby -->
+      <div class="mt-24 pt-16 border-t border-border">
+        <div class="flex items-center justify-between mb-10">
+          <div>
+            <div class="flex items-center gap-3 mb-4">
+              <div class="w-2 h-2 rounded-full bg-error animate-ping"></div>
+              <span class="text-[10px] text-error font-bold uppercase tracking-[0.3em]">即時辯論房大廳 / LIVE LOBBY</span>
+            </div>
+            <h2 class="text-3xl md:text-4xl font-bold tracking-tighter font-display">正在進行中的現場交鋒</h2>
+          </div>
+          <button id="create-room-btn" class="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-xl font-bold hover:bg-primary/20 transition-all">
+            <iconify-icon icon="lucide:plus-circle"></iconify-icon>
+            開設新房間
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <!-- Room Card 1 -->
+          <a id="live-room-1" href="#" class="group block bg-card-bg border border-border rounded-[2rem] p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 transition-all duration-500">
+            <div class="flex justify-between items-start mb-6">
+              <span class="px-3 py-1 bg-zinc-800 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">社會議題</span>
+              <div class="flex items-center gap-1.5 text-xs text-error font-bold">
+                <iconify-icon icon="lucide:radio" class="animate-pulse"></iconify-icon>
+                LIVE
+              </div>
+            </div>
+            <h3 class="text-xl font-semibold leading-tight mb-4 group-hover:text-primary transition-colors">全民基本收入 (UBI) 是否會摧毀勞動動機？</h3>
+            <div class="flex items-center gap-4 text-sm text-muted-foreground mt-8">
+              <div class="flex -space-x-2">
+                <div class="w-8 h-8 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-[10px]">👤</div>
+                <div class="w-8 h-8 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-[10px]">👤</div>
+                <div class="w-8 h-8 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-[10px]">👤</div>
+              </div>
+              <span class="text-xs">42 人正在聽</span>
+            </div>
+          </a>
+
+          <!-- Room Card 2 -->
+          <a id="live-room-2" href="#" class="group block bg-card-bg border border-border rounded-[2rem] p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 transition-all duration-500">
+            <div class="flex justify-between items-start mb-6">
+              <span class="px-3 py-1 bg-zinc-800 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">能源政策</span>
+              <div class="flex items-center gap-1.5 text-xs text-error font-bold">
+                <iconify-icon icon="lucide:radio" class="animate-pulse"></iconify-icon>
+                LIVE
+              </div>
+            </div>
+            <h3 class="text-xl font-semibold leading-tight mb-4 group-hover:text-primary transition-colors">核能發電是實現零碳排的唯一數學解？</h3>
+            <div class="flex items-center gap-4 text-sm text-muted-foreground mt-8">
+              <div class="flex -space-x-2">
+                <div class="w-8 h-8 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-[10px]">👤</div>
+                <div class="w-8 h-8 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-[10px]">👤</div>
+              </div>
+              <span class="text-xs">156 人正在聽</span>
+            </div>
+          </a>
+
+          <!-- Room Card 3 -->
+          <a id="live-room-3" href="#" class="group block bg-card-bg border border-border rounded-[2rem] p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 transition-all duration-500">
+            <div class="flex justify-between items-start mb-6">
+              <span class="px-3 py-1 bg-zinc-800 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">數位隱私</span>
+              <div class="flex items-center gap-1.5 text-xs text-muted-foreground font-bold">
+                <iconify-icon icon="lucide:clock"></iconify-icon>
+                預計 20:00 開始
+              </div>
+            </div>
+            <h3 class="text-xl font-semibold leading-tight mb-4 group-hover:text-primary transition-colors">生物辨識技術的普及是否應受到嚴格法律限制？</h3>
+            <div class="flex items-center gap-4 text-sm text-muted-foreground mt-8">
+              <div class="flex items-center gap-2">
+                <iconify-icon icon="lucide:calendar" class="text-primary"></iconify-icon>
+                <span class="text-xs">今日晚間</span>
+              </div>
+              <span class="text-xs">89 人已預約</span>
+            </div>
+          </a>
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="w-full border-t border-border p-8 flex justify-center text-center text-sm text-muted-foreground mt-24">
+      <div class="flex flex-col items-center gap-4">
+        <div class="flex items-center gap-6 mb-2">
+           <a id="footer-privacy" href="#privacy" class="hover:text-primary transition-colors">隱私條款</a>
+           <a id="footer-terms" href="#terms" class="hover:text-primary transition-colors">使用者規範</a>
+           <a id="footer-manifesto" href="#manifesto" class="hover:text-primary transition-colors">黨章手冊</a>
+        </div>
+        <p>© 2025 數學無法黨. All rights reserved.</p>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

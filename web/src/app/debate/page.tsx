@@ -1,0 +1,403 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { 
+  Users, Clock, Plus, PlusCircle, Radio, Calendar, ChevronLeft, ChevronRight, X, AlertCircle
+} from 'lucide-react';
+import { getWaitingRooms, createDebateRoom } from '@/app/actions/debate';
+
+const asyncDebatesData = [
+  {
+    id: 'crypto-fiat',
+    title: '數位貨幣是否應完全取代實體法幣？',
+    proPercent: 65,
+    conPercent: 35,
+    participants: 2842,
+    timeLeft: '剩餘 3天',
+    tag: '經濟與科技',
+    image: 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=800&auto=format&fit=crop'
+  },
+  {
+    id: 'ai-rights',
+    title: '人工智慧是否應該被賦予法律人格？',
+    proPercent: 42,
+    conPercent: 58,
+    participants: 1530,
+    timeLeft: '剩餘 5天',
+    tag: '法律與倫理',
+    image: 'https://images.unsplash.com/photo-1593508512255-86ab42a8e620?q=80&w=800&auto=format&fit=crop'
+  },
+  {
+    id: 'ubi-policy',
+    title: '全民基本收入(UBI)是解決失業的唯一數學解嗎？',
+    proPercent: 75,
+    conPercent: 25,
+    participants: 4120,
+    timeLeft: '剩餘 1天',
+    tag: '社會福利',
+    image: 'https://images.unsplash.com/photo-1579621970563-ebec7560ff3e?q=80&w=800&auto=format&fit=crop'
+  },
+  {
+    id: 'social-media',
+    title: '演算法是否過度干預人類的心智自由？',
+    proPercent: 88,
+    conPercent: 12,
+    participants: 5650,
+    timeLeft: '剩餘 7天',
+    tag: '數位權利',
+    image: 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?q=80&w=800&auto=format&fit=crop'
+  },
+  {
+    id: 'nuclear-energy',
+    title: '核能發電是實現零碳排的必要之惡？',
+    proPercent: 55,
+    conPercent: 45,
+    participants: 3420,
+    timeLeft: '剩餘 2天',
+    tag: '能源政策',
+    image: 'https://images.unsplash.com/photo-1563207153-f403bf289096?q=80&w=800&auto=format&fit=crop'
+  }
+];
+
+export default function DebatePage() {
+  const router = useRouter();
+  const [activeIndex, setActiveIndex] = useState(0);
+  
+  // Live rooms state
+  const [liveRooms, setLiveRooms] = useState<any[]>([]);
+  const [loadingRooms, setLoadingRooms] = useState(true);
+
+  // Modal state
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [desc, setDesc] = useState('');
+  const [stance, setStance] = useState<'pro'|'con'>('pro');
+  const [visibility, setVisibility] = useState<'public'|'private'>('public');
+  const [isCreating, setIsCreating] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    async function fetchRooms() {
+      const { rooms, error } = await getWaitingRooms();
+      if (!error && rooms) {
+        setLiveRooms(rooms);
+      }
+      setLoadingRooms(false);
+    }
+    fetchRooms();
+  }, []);
+
+  const handleCreateRoom = async () => {
+    if (!title.trim()) {
+      setErrorMsg('請輸入辯論主題');
+      return;
+    }
+    setIsCreating(true);
+    setErrorMsg('');
+    const res = await createDebateRoom(title, desc, stance, visibility);
+    setIsCreating(false);
+    
+    if (res.error) {
+      setErrorMsg(res.error);
+    } else if (res.room) {
+      router.push(`/debate/${res.room.id}`);
+    }
+  };
+
+  const handleNext = () => {
+    setActiveIndex((prev) => (prev + 1) % asyncDebatesData.length);
+  };
+
+  const handlePrev = () => {
+    setActiveIndex((prev) => (prev - 1 + asyncDebatesData.length) % asyncDebatesData.length);
+  };
+
+  return (
+    <div className="flex-grow w-full max-w-7xl mx-auto px-6 md:px-12 py-16 overflow-hidden">
+      {/* Async Debates Section (Carousel) */}
+      <div className="mb-16">
+        <div className="flex items-center justify-between mb-12">
+          <div>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="px-3 py-1 bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-widest rounded-full border border-primary/20">
+                非同步辯論
+              </div>
+              <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-[0.3em]">/ ASYNC SESSION</span>
+            </div>
+            <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">熱門議題交鋒</h2>
+          </div>
+          <button className="hidden md:flex items-center gap-2 px-6 py-3 bg-white border border-gray-200 text-foreground rounded-xl font-bold hover:shadow-lg transition-all">
+            檢視全部議題 &rarr;
+          </button>
+        </div>
+
+        {/* Carousel Container */}
+        <div className="relative w-full h-[450px] flex items-center justify-center mb-8">
+          {asyncDebatesData.map((debate, index) => {
+            // Calculate pseudo-circular wrapping
+            let displayOffset = index - activeIndex;
+            const length = asyncDebatesData.length;
+            if (displayOffset > Math.floor(length / 2)) displayOffset -= length;
+            if (displayOffset < -Math.floor(length / 2)) displayOffset += length;
+
+            const isActive = displayOffset === 0;
+            const isVisible = Math.abs(displayOffset) <= 2;
+            const zIndex = 50 - Math.abs(displayOffset);
+            
+            if (!isVisible) return null;
+
+            return (
+              <div 
+                key={debate.id}
+                className="absolute transition-all duration-700 ease-[cubic-bezier(0.25,1,0.5,1)]"
+                style={{
+                  transform: `translateX(${displayOffset * 105}%) scale(${isActive ? 1 : 0.85})`,
+                  opacity: Math.abs(displayOffset) > 1 ? 0 : (isActive ? 1 : 0.6),
+                  zIndex: zIndex,
+                  width: 'min(100%, 400px)',
+                  height: '400px'
+                }}
+              >
+                <Link 
+                  href={`/debate/async/${debate.id}`}
+                  className="block w-full h-full relative rounded-[2rem] overflow-hidden group shadow-2xl"
+                  style={{ pointerEvents: isActive ? 'auto' : 'none' }}
+                >
+                  {/* Background Image */}
+                  <div 
+                    className="absolute inset-0 bg-cover bg-center transition-transform duration-1000 group-hover:scale-110"
+                    style={{ backgroundImage: `url(${debate.image})` }}
+                  />
+                  {/* Gradient Overlay */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/50 to-transparent" />
+                  
+                  {/* Content */}
+                  <div className="absolute inset-0 p-6 flex flex-col justify-between text-white z-10">
+                    <div>
+                      <div className="flex justify-between items-start mb-4">
+                        <span className="px-3 py-1 bg-white/20 backdrop-blur-md text-white text-[10px] font-bold uppercase tracking-widest rounded-full">
+                          {debate.tag}
+                        </span>
+                        <div className="flex items-center gap-1.5 text-xs text-white/90 font-bold bg-black/30 px-3 py-1 rounded-full backdrop-blur-md">
+                          <Clock className="w-4 h-4" />
+                          {debate.timeLeft}
+                        </div>
+                      </div>
+                      <h3 className="text-2xl font-bold leading-tight mb-4 group-hover:text-blue-200 transition-colors line-clamp-3">
+                        {debate.title}
+                      </h3>
+                    </div>
+                    
+                    <div>
+                      {/* Progress Bar */}
+                      <div className="w-full h-2 bg-white/20 rounded-full overflow-hidden flex mb-3 backdrop-blur-sm">
+                        <div className="h-full bg-blue-500 transition-all duration-1000" style={{ width: `${debate.proPercent}%` }}></div>
+                        <div className="h-full bg-red-500 transition-all duration-1000" style={{ width: `${debate.conPercent}%` }}></div>
+                      </div>
+                      <div className="flex justify-between text-[10px] font-bold text-white/80 mb-6 uppercase tracking-wider">
+                        <span className="text-blue-300">支持 {debate.proPercent}%</span>
+                        <span className="text-red-300">反對 {debate.conPercent}%</span>
+                      </div>
+
+                      <div className="flex items-center justify-between text-sm text-white/80 border-t border-white/20 pt-4">
+                        <span className="flex items-center gap-2"><Users className="text-white w-4 h-4" /> {debate.participants.toLocaleString()} 人參與</span>
+                        <span className="text-xs font-bold text-white group-hover:translate-x-1 transition-transform bg-white/10 px-4 py-2 rounded-xl backdrop-blur-md">
+                          參與論戰 &rarr;
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Carousel Controls */}
+        <div className="flex justify-center items-center gap-6">
+          <button 
+            onClick={handlePrev}
+            className="w-12 h-12 rounded-full bg-white border border-gray-200 shadow-sm flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-primary transition-all active:scale-95"
+          >
+            <ChevronLeft className="w-6 h-6" />
+          </button>
+          
+          <div className="flex gap-2">
+            {asyncDebatesData.map((_, i) => (
+              <button 
+                key={i} 
+                onClick={() => setActiveIndex(i)}
+                className={`h-2 rounded-full transition-all duration-300 ${i === activeIndex ? 'w-8 bg-primary' : 'w-2 bg-gray-300 hover:bg-gray-400'}`}
+                aria-label={`Go to slide ${i + 1}`}
+              />
+            ))}
+          </div>
+
+          <button 
+            onClick={handleNext}
+            className="w-12 h-12 rounded-full bg-white border border-gray-200 shadow-sm flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-primary transition-all active:scale-95"
+          >
+            <ChevronRight className="w-6 h-6" />
+          </button>
+        </div>
+      </div>
+
+      {/* Floating Action Button for Mobile */}
+      <div className="fixed bottom-8 right-8 z-[60] lg:hidden">
+        <button className="w-16 h-16 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all">
+          <Plus className="text-3xl w-8 h-8" />
+        </button>
+      </div>
+
+      {/* Live Debate Lobby */}
+      <div className="mt-24 pt-16 border-t border-gray-200">
+        <div className="flex items-center justify-between mb-10">
+          <div>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-2 h-2 rounded-full bg-error animate-ping"></div>
+              <span className="text-[10px] text-error font-bold uppercase tracking-[0.3em]">即時辯論房大廳 / LIVE LOBBY</span>
+            </div>
+            <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">正在進行中的現場交鋒</h2>
+          </div>
+          <button 
+            onClick={() => setIsModalOpen(true)}
+            className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-xl font-bold hover:bg-primary/20 transition-all">
+            <PlusCircle className="w-5 h-5" />
+            開設新房間
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {loadingRooms ? (
+            <div className="col-span-full text-center py-12 text-muted-foreground">
+              <span className="material-symbols-outlined text-3xl animate-spin">progress_activity</span>
+              <p className="mt-2 text-sm">載入中...</p>
+            </div>
+          ) : liveRooms.length > 0 ? (
+            liveRooms.map((room) => (
+              <Link key={room.id} href={`/debate/${room.id}`} className="group block bg-white border border-gray-200 rounded-[2rem] p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 transition-all duration-500">
+                <div className="flex justify-between items-start mb-6">
+                  <span className="px-3 py-1 bg-gray-100 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">自訂主題</span>
+                  <div className="flex items-center gap-1.5 text-xs text-error font-bold">
+                    <Radio className="w-4 h-4 animate-pulse" />
+                    WAITING
+                  </div>
+                </div>
+                <h3 className="text-xl font-semibold leading-tight mb-4 group-hover:text-primary transition-colors line-clamp-2">
+                  {room.custom_topic_title || '無標題'}
+                </h3>
+                <p className="text-sm text-muted-foreground line-clamp-2 mb-4">
+                  {room.custom_topic_description || '無描述'}
+                </p>
+                <div className="flex items-center gap-4 text-sm text-muted-foreground mt-auto">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4" />
+                    <span className="text-xs">等待對手加入</span>
+                  </div>
+                </div>
+              </Link>
+            ))
+          ) : (
+            <div className="col-span-full text-center py-12 text-muted-foreground">
+              <p>目前沒有等待中的房間，快來開設一個吧！</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Create Room Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-[2rem] shadow-2xl max-w-lg w-full p-8 border border-gray-200 relative animate-in fade-in zoom-in duration-300">
+            <button 
+              onClick={() => setIsModalOpen(false)} 
+              className="absolute top-6 right-6 text-gray-400 hover:text-gray-900 transition-colors"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <div className="text-center mb-8">
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 text-primary mb-4">
+                <PlusCircle className="w-8 h-8" />
+              </div>
+              <h3 className="text-2xl font-bold text-foreground font-display">開設自訂辯論</h3>
+              <p className="text-sm text-muted-foreground mt-2">自訂主題與立場，等待對手加入</p>
+            </div>
+            
+            <div className="space-y-6 text-left">
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-2">辯論主題</label>
+                <input 
+                  type="text" 
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="請輸入辯論主題..."
+                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                />
+              </div>
+              
+              <div>
+                <label className="block text-sm font-bold text-gray-700 mb-2">辯論說明（選填）</label>
+                <textarea 
+                  rows={2} 
+                  value={desc}
+                  onChange={(e) => setDesc(e.target.value)}
+                  placeholder="提供更多背景資訊..."
+                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none"
+                ></textarea>
+              </div>
+
+              <div className="flex gap-4">
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'pro' ? 'border-primary bg-primary text-white' : 'border-gray-200 text-gray-500 hover:border-primary/50'}`}>
+                  <input type="radio" name="stance" value="pro" checked={stance === 'pro'} onChange={() => setStance('pro')} className="hidden" />
+                  👍 正方（贊成）
+                </label>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'con' ? 'border-red-500 bg-red-500 text-white' : 'border-gray-200 text-gray-500 hover:border-red-500/50'}`}>
+                  <input type="radio" name="stance" value="con" checked={stance === 'con'} onChange={() => setStance('con')} className="hidden" />
+                  👎 反方（反對）
+                </label>
+              </div>
+
+              <div className="flex gap-4">
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'public' ? 'border-primary bg-primary/5 text-primary' : 'border-gray-200 text-gray-500 hover:border-primary/50'}`}>
+                  <input type="radio" name="visibility" value="public" checked={visibility === 'public'} onChange={() => setVisibility('public')} className="hidden" />
+                  🌍 公開（大廳可見）
+                </label>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'private' ? 'border-gray-800 bg-gray-50 text-gray-800' : 'border-gray-200 text-gray-500 hover:border-gray-400'}`}>
+                  <input type="radio" name="visibility" value="private" checked={visibility === 'private'} onChange={() => setVisibility('private')} className="hidden" />
+                  🔒 私人（僅邀請碼）
+                </label>
+              </div>
+
+              {errorMsg && (
+                <div className="flex items-center gap-2 text-red-500 text-sm font-bold bg-red-50 p-3 rounded-lg">
+                  <AlertCircle className="w-4 h-4" />
+                  {errorMsg}
+                </div>
+              )}
+
+              <button 
+                onClick={handleCreateRoom}
+                disabled={isCreating}
+                className="w-full py-4 bg-primary text-white rounded-xl font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {isCreating ? (
+                  <>
+                    <span className="material-symbols-outlined animate-spin text-xl">progress_activity</span>
+                    建立中...
+                  </>
+                ) : (
+                  <>
+                    <PlusCircle className="w-5 h-5" />
+                    建立辯論房間
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

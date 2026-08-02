@@ -1,0 +1,78 @@
+import Link from 'next/link';
+import { formatDistanceToNow } from 'date-fns';
+import { zhTW } from 'date-fns/locale';
+import { MessageSquare, ThumbsUp, Eye, Pin } from 'lucide-react';
+import { ArticleWithScore } from '@/types/supabase';
+
+interface ArticleCardProps {
+  article: ArticleWithScore;
+}
+
+export function ArticleCard({ article }: ArticleCardProps) {
+  const commentCount = article._comment_count || 0;
+  const likeCount = Array.isArray(article.likes) ? article.likes.length : 0;
+  const viewCount = article.views || 0;
+  
+  let dateText = '';
+  try {
+    const articleDate = new Date(article.date);
+    if (!isNaN(articleDate.getTime())) {
+      dateText = formatDistanceToNow(articleDate, { addSuffix: true, locale: zhTW });
+    } else {
+      dateText = '未知時間';
+    }
+  } catch {
+    dateText = '未知時間';
+  }
+
+  // extract snippet text from HTML content or plain text
+  const rawContent = article.content || '';
+  const plainText = rawContent.replace(/<[^>]+>/g, '').trim();
+  const snippet = plainText.substring(0, 150) + (plainText.length > 150 ? '...' : '');
+
+  return (
+    <Link href={`/forum/${article.id}`} className="block">
+      <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm hover:shadow-md transition-shadow duration-200">
+        
+        <div className="flex justify-between items-start mb-2">
+          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+            {article.pinned && <Pin className="w-5 h-5 text-red-500 fill-current" />}
+            {article.title}
+          </h2>
+          <span className="text-sm text-gray-500 whitespace-nowrap">{dateText}</span>
+        </div>
+        
+        <p className="text-gray-600 text-sm mb-4 line-clamp-3">
+          {snippet}
+        </p>
+
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          
+          <div className="flex gap-2 flex-wrap">
+            {article.hashtags?.map((tag) => (
+              <span key={tag} className="bg-gray-100 text-gray-600 px-2 py-1 rounded-full text-xs font-medium">
+                #{tag}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-4 text-sm text-gray-500">
+            <div className="flex items-center gap-1" title="觀看數">
+              <Eye className="w-4 h-4" />
+              <span>{viewCount}</span>
+            </div>
+            <div className="flex items-center gap-1" title="按讚數">
+              <ThumbsUp className="w-4 h-4" />
+              <span>{likeCount}</span>
+            </div>
+            <div className="flex items-center gap-1" title="留言數">
+              <MessageSquare className="w-4 h-4" />
+              <span>{commentCount}</span>
+            </div>
+          </div>
+          
+        </div>
+      </div>
+    </Link>
+  );
+}

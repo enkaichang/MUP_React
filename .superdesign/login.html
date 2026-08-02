@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="h-full antialiased">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登入 - 數學無法黨</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+  <meta name="view-transition" content="same-origin">
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/db14dcec-61c1-4502-b9b9-0d891025a239" as="document">
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/55650dc1-8e79-40c6-b997-facd7bae41ab" as="document">
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/8ebbbfcb-1006-4f43-83b8-ec9e2125d090" as="document">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    
+    :root {
+      --background: #0a0a0a;
+      --foreground: #ededed;
+      --primary: #3A7CA5;
+      --muted-foreground: #a1a1aa;
+      --card-bg: #111111;
+      --border: #1f2937;
+    }
+
+    html {
+      background-color: var(--background);
+    }
+
+    @view-transition {
+      navigation: auto;
+    }
+
+    ::view-transition {
+      background-color: var(--background);
+    }
+
+    /* Persistent Nav Styling */
+    ::view-transition-old(main-nav),
+    ::view-transition-new(main-nav) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+
+    /* Dynamic Content Transition */
+    ::view-transition-old(main-content) {
+      animation: 0.25s ease-out both fade-out;
+    }
+    ::view-transition-new(main-content) {
+      animation: 0.25s ease-in 0.1s both fade-in;
+    }
+
+    @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+
+    body {
+      background: var(--background);
+      color: var(--foreground);
+      font-family: 'Inter', sans-serif;
+    }
+
+    .font-display {
+      font-family: 'Inter', sans-serif;
+      letter-spacing: -0.05em;
+    }
+
+    .selection-primary::selection {
+      background: var(--primary);
+      color: white;
+    }
+  </style>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            background: 'var(--background)',
+            foreground: 'var(--foreground)',
+            primary: 'var(--primary)',
+            'muted-foreground': 'var(--muted-foreground)',
+            'card-bg': 'var(--card-bg)',
+            border: 'var(--border)',
+          },
+        }
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="min-h-screen flex flex-col selection-primary">
+    <!-- Persistent Navigation Bar -->
+    <nav style="view-transition-name: main-nav" class="sticky top-0 z-[100] w-full px-6 py-4 flex items-center justify-between text-sm font-medium tracking-tight bg-background border-b border-border">
+      <div class="flex items-center gap-10">
+        <a id="nav-logo-link" href="https://p.superdesign.dev/draft/db14dcec-61c1-4502-b9b9-0d891025a239" class="flex items-center gap-3 group">
+          <div class="w-10 h-10 bg-primary rounded-lg flex items-center justify-center text-white font-bold text-xl">
+            Σ
+          </div>
+          <div class="hidden sm:flex flex-col">
+            <span class="font-bold text-lg group-hover:text-primary transition-colors leading-tight font-display">
+              數學無法黨
+            </span>
+            <span class="text-[8px] text-muted-foreground tracking-[0.15em] font-medium mt-[1px] uppercase">
+              Mathematic Unstoppable Party
+            </span>
+          </div>
+        </a>
+        
+        <div class="hidden md:flex items-center gap-8 text-muted-foreground">
+          <a id="nav-forum-link" href="https://p.superdesign.dev/draft/db14dcec-61c1-4502-b9b9-0d891025a239" class="hover:text-foreground transition-colors">論壇</a>
+          <a id="nav-debate-link" href="https://p.superdesign.dev/draft/55650dc1-8e79-40c6-b997-facd7bae41ab" class="hover:text-foreground transition-colors">辯論</a>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-4 sm:gap-6">
+        <div class="relative">
+          <iconify-icon icon="lucide:bell" class="text-xl text-muted-foreground hover:text-foreground cursor-pointer transition-colors"></iconify-icon>
+          <span class="absolute -top-1 -right-1 w-2 h-2 bg-primary rounded-full animate-pulse"></span>
+        </div>
+        <a id="nav-login-link" href="https://p.superdesign.dev/draft/8ebbbfcb-1006-4f43-83b8-ec9e2125d090" class="px-4 py-2 sm:px-5 sm:py-2.5 bg-primary text-white rounded-lg transition-all duration-300 font-bold border border-primary">
+          登入
+        </a>
+      </div>
+    </nav>
+
+    <main style="view-transition-name: main-content" class="flex-grow flex items-center justify-center px-6 py-20">
+      <div class="w-full max-w-md">
+        <!-- Card Container -->
+        <div class="bg-card-bg border border-border rounded-[2.5rem] p-8 md:p-12 shadow-2xl relative overflow-hidden">
+          <!-- Decorative Background Element -->
+          <div class="absolute -top-24 -right-24 w-48 h-48 bg-primary/10 rounded-full blur-3xl"></div>
+          
+          <div class="relative">
+            <div class="text-center mb-10">
+              <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/10 text-primary mb-6">
+                <iconify-icon icon="lucide:lock" class="text-3xl"></iconify-icon>
+              </div>
+              <h1 class="text-3xl font-bold tracking-tighter font-display mb-2">歡迎回來</h1>
+              <p class="text-muted-foreground">請登入以參與理性辯證</p>
+            </div>
+
+            <!-- Login Form -->
+            <form class="space-y-5" onsubmit="event.preventDefault()">
+              <div>
+                <label for="email" class="block text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2 ml-1">電子郵件</label>
+                <input type="email" id="email" placeholder="name@example.com" class="w-full bg-background border border-border rounded-xl py-3.5 px-4 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-sm placeholder:text-zinc-600">
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between mb-2 ml-1">
+                  <label for="password" class="block text-xs font-bold uppercase tracking-widest text-muted-foreground">密碼</label>
+                  <a href="#forgot-password" id="link-forgot-password" class="text-xs font-medium text-primary hover:underline">忘記密碼？</a>
+                </div>
+                <input type="password" id="password" placeholder="••••••••" class="w-full bg-background border border-border rounded-xl py-3.5 px-4 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-sm placeholder:text-zinc-600">
+              </div>
+
+              <button id="btn-login-submit" class="w-full py-4 bg-foreground text-black rounded-xl font-bold hover:bg-primary hover:text-white transition-all duration-300 shadow-lg mt-2">
+                立即登入
+              </button>
+            </form>
+
+            <!-- Divider -->
+            <div class="relative my-8">
+              <div class="absolute inset-0 flex items-center">
+                <div class="w-full border-t border-border"></div>
+              </div>
+              <div class="relative flex justify-center text-xs">
+                <span class="px-4 bg-card-bg text-muted-foreground uppercase font-bold tracking-widest">或</span>
+              </div>
+            </div>
+
+            <!-- SSO Options -->
+            <div class="space-y-3">
+              <button id="btn-sso-google" class="w-full flex items-center justify-center gap-3 py-3.5 border border-border rounded-xl hover:bg-white/5 transition-colors font-medium text-sm">
+                <iconify-icon icon="logos:google-icon" class="text-lg"></iconify-icon>
+                使用 Google 帳號登入
+              </button>
+              <button id="btn-sso-github" class="w-full flex items-center justify-center gap-3 py-3.5 border border-border rounded-xl hover:bg-white/5 transition-colors font-medium text-sm">
+                <iconify-icon icon="mdi:github" class="text-xl"></iconify-icon>
+                使用 GitHub 帳號登入
+              </button>
+            </div>
+
+            <p class="text-center mt-10 text-sm text-muted-foreground">
+              尚未加入黨部？
+              <a href="#signup" id="link-signup" class="text-primary font-bold hover:underline">註冊新帳號</a>
+            </p>
+          </div>
+        </div>
+
+        <!-- Bottom Links -->
+        <div class="mt-8 flex justify-center gap-6 text-xs text-muted-foreground font-medium">
+          <a href="#terms" id="link-footer-terms" class="hover:text-foreground">使用條款</a>
+          <a href="#privacy" id="link-footer-privacy" class="hover:text-foreground">隱私權政策</a>
+          <a href="https://p.superdesign.dev/draft/db14dcec-61c1-4502-b9b9-0d891025a239" id="link-back-home" class="hover:text-foreground">返回論壇首頁</a>
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="w-full border-t border-border p-8 flex justify-center text-center text-sm text-muted-foreground">
+      <div class="flex flex-col items-center gap-4">
+        <p>© 2025 數學無法黨. All rights reserved.</p>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

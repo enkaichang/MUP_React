@@ -1,0 +1,325 @@
+<!DOCTYPE html><html lang="zh-TW" class="h-full antialiased"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>數學無法黨 - 論壇</title>
+  <meta name="view-transition" content="same-origin">
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/55650dc1-8e79-40c6-b997-facd7bae41ab" as="document">
+  <link rel="prefetch" href="https://p.superdesign.dev/draft/8ebbbfcb-1006-4f43-83b8-ec9e2125d090" as="document">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    
+    :root {
+      --background: #0a0a0a;
+      --foreground: #ededed;
+      --primary: #3A7CA5;
+      --muted-foreground: #a1a1aa;
+      --card-bg: #111111;
+      --border: #1f2937;
+    }
+
+    body {
+      background: var(--background);
+      color: var(--foreground);
+      font-family: 'Inter', sans-serif;
+    }
+
+    .font-display {
+      font-family: 'Inter', sans-serif;
+      letter-spacing: -0.05em;
+    }
+
+    .selection-primary::selection {
+      background: var(--primary);
+      color: white;
+    }
+
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 10px;
+    }
+
+    html { background-color: #0a0a0a; }
+    @view-transition { navigation: auto; }
+    ::view-transition { background-color: #0a0a0a; }
+
+    ::view-transition-old(nav-bar),
+    ::view-transition-new(nav-bar) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+
+    ::view-transition-old(main-content) {
+      animation: 0.25s ease-out both fade-out;
+    }
+    ::view-transition-new(main-content) {
+      animation: 0.25s ease-in 0.1s both fade-in;
+    }
+
+    @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+  </style>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            background: 'var(--background)',
+            foreground: 'var(--foreground)',
+            primary: 'var(--primary)',
+            'muted-foreground': 'var(--muted-foreground)',
+            'card-bg': 'var(--card-bg)',
+            border: 'var(--border)',
+          },
+          spacing: {
+            '10': '2.5rem',
+            '24': '6rem',
+          },
+        }
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="min-h-screen flex flex-col selection-primary bg-background text-foreground" data-sd-id="1">
+    <!-- Persistent Navigation Bar -->
+    <nav style="view-transition-name: nav-bar;" class="sticky top-0 z-[100] w-full px-6 py-4 flex items-center justify-between text-sm font-medium tracking-tight bg-background border-b border-border" data-sd-id="2">
+      <div class="flex items-center gap-10" data-sd-id="3">
+        <a id="nav-logo-link" href="#" class="flex items-center gap-3 group" data-sd-id="4">
+          <div class="w-10 h-10 bg-primary rounded-lg flex items-center justify-center text-white font-bold text-xl" data-sd-id="5">
+            Σ
+          </div>
+          <div class="hidden sm:flex flex-col" data-sd-id="6">
+            <span class="font-bold text-lg group-hover:text-primary transition-colors leading-tight font-display" data-sd-id="7">
+              數學無法黨
+            </span>
+            <span class="text-[8px] text-muted-foreground tracking-[0.15em] font-medium mt-[1px] uppercase" data-sd-id="8">
+              Mathematic Unstoppable Party
+            </span>
+          </div>
+        </a>
+        
+        <div class="hidden md:flex items-center gap-8 text-muted-foreground" data-sd-id="9">
+          <a id="nav-forum-link" href="#" class="text-foreground transition-colors font-bold" data-sd-id="10">論壇</a>
+          <a id="nav-debate-link" href="https://p.superdesign.dev/draft/55650dc1-8e79-40c6-b997-facd7bae41ab" class="hover:text-foreground transition-colors" data-sd-id="11">辯論</a>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-4 sm:gap-6" data-sd-id="12">
+        <div class="relative" data-sd-id="13">
+          <iconify-icon icon="lucide:bell" class="text-xl text-muted-foreground hover:text-foreground cursor-pointer transition-colors"></iconify-icon>
+          <span class="absolute -top-1 -right-1 w-2 h-2 bg-primary rounded-full animate-pulse" data-sd-id="14"></span>
+        </div>
+        <a id="nav-login-link" href="https://p.superdesign.dev/draft/8ebbbfcb-1006-4f43-83b8-ec9e2125d090" class="px-4 py-2 sm:px-5 sm:py-2.5 bg-foreground text-black hover:bg-primary hover:text-white rounded-lg transition-all duration-300 font-bold" data-sd-id="15">
+          登入
+        </a>
+      </div>
+    </nav>
+
+    <main style="view-transition-name: main-content;" class="flex-grow w-full max-w-7xl mx-auto px-6 md:px-12 py-16" data-sd-id="16">
+      <!-- Header Section -->
+      <header class="flex flex-col md:flex-row md:items-end justify-between gap-8 mb-16" data-sd-id="17">
+        <div class="max-w-2xl" data-sd-id="18">
+          <div class="flex items-center gap-3 mb-6" data-sd-id="19">
+             <div class="w-2 h-2 rounded-full bg-primary animate-pulse" data-sd-id="20"></div>
+             <span class="text-[10px] font-bold tracking-[0.3em] text-muted-foreground uppercase" data-sd-id="21">/ 數位論壇</span>
+          </div>
+          <h1 class="text-5xl md:text-7xl font-bold tracking-tighter leading-[1.1] font-display" data-sd-id="22">
+            共創<span class="text-primary" data-sd-id="23">共識</span>的對話空間
+          </h1>
+        </div>
+        <div class="flex items-center gap-2 text-muted-foreground italic text-xs font-medium uppercase tracking-widest bg-card-bg px-4 py-2 border border-border rounded-xl" data-sd-id="24">
+          <iconify-icon icon="lucide:lock" class="text-sm"></iconify-icon>
+          <span data-sd-id="25">僅限官方發布議題</span>
+        </div>
+      </header>
+
+      <!-- Categories & Filter -->
+      <div class="flex flex-col md:flex-row items-center justify-between border-b border-border mb-10 pb-4 gap-6" data-sd-id="26">
+        <div class="flex items-center gap-8 overflow-x-auto w-full md:w-auto" data-sd-id="27">
+          <a id="filter-all" href="#" class="pb-4 border-b-2 border-primary text-foreground font-bold whitespace-nowrap" data-sd-id="28">全部議題</a>
+          <a id="filter-policy" href="#" class="pb-4 border-b-2 border-transparent text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap" data-sd-id="29">政策討論</a>
+          <a id="filter-logic" href="#" class="pb-4 border-b-2 border-transparent text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap" data-sd-id="30">邏輯辯證</a>
+          <a id="filter-social" href="#" class="pb-4 border-b-2 border-transparent text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap" data-sd-id="31">社會事件</a>
+          <a id="filter-announcement" href="#" class="pb-4 border-b-2 border-transparent text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap" data-sd-id="32">官方公告</a>
+        </div>
+        <div class="relative w-full md:w-72" data-sd-id="33">
+          <iconify-icon icon="lucide:search" class="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground"></iconify-icon>
+          <input type="text" placeholder="搜尋關鍵字..." class="w-full bg-card-bg border border-border rounded-xl py-3 pl-11 pr-4 focus:outline-none focus:border-primary transition-colors text-sm" data-sd-id="34">
+        </div>
+      </div>
+
+      <!-- Discussion List -->
+      <div class="space-y-6" data-sd-id="35">
+        <!-- Thread Item 1 -->
+        <article class="group relative bg-card-bg border border-border rounded-[2.5rem] p-8 md:p-10 hover:shadow-2xl hover:-translate-y-1 transition-all duration-500 cursor-pointer overflow-hidden" data-sd-id="36">
+          <!-- Background Image & Gradient -->
+          <div class="absolute inset-0 z-0" data-sd-id="bg-container-1">
+            <img src="sd-asset-2024-101" alt="Thread Cover" class="w-full h-full object-cover opacity-50 group-hover:scale-105 transition-transform duration-1000">
+            <div class="absolute inset-0 bg-gradient-to-l from-transparent via-card-bg/80 to-card-bg"></div>
+          </div>
+          <div class="relative z-10 flex flex-col md:flex-row justify-between gap-6" data-sd-id="37">
+            <div class="flex-1" data-sd-id="38">
+              <div class="flex items-center gap-3 mb-4" data-sd-id="39">
+                <span class="px-3 py-1 bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-widest rounded-full border border-primary/20" data-sd-id="40">
+                  政策討論
+                </span>
+                <span class="text-[10px] text-muted-foreground font-bold uppercase tracking-widest" data-sd-id="41">發布於 2小時前</span>
+              </div>
+              <h3 class="text-2xl md:text-3xl font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors mb-4 font-display" data-sd-id="42">
+                關於「公共運輸定價策略」之數學模型優化提案
+              </h3>
+              <p class="text-muted-foreground text-base leading-relaxed max-w-3xl" data-sd-id="43">
+                目前的 1200 方案雖然普及，但缺乏離尖峰動態調節機制。本文嘗試以微分方程分析流量模型，提出更精準的補貼算法...
+              </p>
+            </div>
+            <div class="flex md:flex-col justify-between items-end md:w-32" data-sd-id="44">
+              <div class="flex -space-x-3" data-sd-id="45">
+                <div class="w-10 h-10 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-xl shadow-sm z-30" data-sd-id="46">🧠</div>
+                <div class="w-10 h-10 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-xl shadow-sm z-20" data-sd-id="47">📈</div>
+                <div class="w-10 h-10 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-xl shadow-sm z-10" data-sd-id="48">+12</div>
+              </div>
+              <div class="flex items-center gap-4 text-muted-foreground" data-sd-id="49">
+                <div class="flex items-center gap-1.5" data-sd-id="50">
+                  <iconify-icon icon="lucide:message-square" class="text-lg"></iconify-icon>
+                  <span class="text-sm font-medium" data-sd-id="51">48</span>
+                </div>
+                <div class="flex items-center gap-1.5" data-sd-id="52">
+                  <iconify-icon icon="lucide:heart" class="text-lg"></iconify-icon>
+                  <span class="text-sm font-medium" data-sd-id="53">124</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Thread Item 2 (Pinned) -->
+        <article class="group relative bg-card-bg border-2 border-primary/30 rounded-[2.5rem] p-8 md:p-10 hover:shadow-2xl hover:-translate-y-1 transition-all duration-500 cursor-pointer overflow-hidden" data-sd-id="54">
+          <!-- Background Image & Gradient -->
+          <div class="absolute inset-0 z-0" data-sd-id="bg-container-2">
+            <img src="sd-asset-2024-102" alt="Announcement Cover" class="w-full h-full object-cover opacity-50 group-hover:scale-105 transition-transform duration-1000">
+            <div class="absolute inset-0 bg-gradient-to-l from-transparent via-card-bg/80 to-card-bg"></div>
+          </div>
+          <div class="absolute top-0 right-10 z-20 bg-primary text-white text-[10px] font-bold px-4 py-1 rounded-b-xl uppercase tracking-widest" data-sd-id="55">
+            置頂置頂公告
+          </div>
+          <div class="relative z-10 flex flex-col md:flex-row justify-between gap-6" data-sd-id="56">
+            <div class="flex-1" data-sd-id="57">
+              <div class="flex items-center gap-3 mb-4" data-sd-id="58">
+                <span class="px-3 py-1 bg-white/10 text-white text-[10px] font-bold uppercase tracking-widest rounded-full border border-white/20" data-sd-id="59">
+                  官方公告
+                </span>
+                <span class="text-[10px] text-muted-foreground font-bold uppercase tracking-widest" data-sd-id="60">更新於 昨日 18:30</span>
+              </div>
+              <h3 class="text-2xl md:text-3xl font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors mb-4 font-display" data-sd-id="61">
+                數學無法黨 2025 年度黨員大會：數據透明化進程報告
+              </h3>
+              <p class="text-muted-foreground text-base leading-relaxed max-w-3xl" data-sd-id="62">
+                我們將於本月底公開黨內所有決策投票的鏈上數據，確保每一分經費與每一項提案都經得起算法審計...
+              </p>
+            </div>
+            <div class="flex md:flex-col justify-between items-end md:w-32" data-sd-id="63">
+              <div class="flex -space-x-3" data-sd-id="64">
+                <div class="w-10 h-10 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-xl shadow-sm z-20" data-sd-id="65">🗳️</div>
+                <div class="w-10 h-10 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-xl shadow-sm z-10" data-sd-id="66">💎</div>
+              </div>
+              <div class="flex items-center gap-4 text-muted-foreground" data-sd-id="67">
+                <div class="flex items-center gap-1.5 text-primary" data-sd-id="68">
+                  <iconify-icon icon="lucide:message-square" class="text-lg"></iconify-icon>
+                  <span class="text-sm font-bold" data-sd-id="69">256</span>
+                </div>
+                <div class="flex items-center gap-1.5" data-sd-id="70">
+                  <iconify-icon icon="lucide:heart" class="text-lg"></iconify-icon>
+                  <span class="text-sm font-medium" data-sd-id="71">1.2k</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Thread Item 3 -->
+        <article class="group relative bg-card-bg border border-border rounded-[2.5rem] p-8 md:p-10 hover:shadow-2xl hover:-translate-y-1 transition-all duration-500 cursor-pointer overflow-hidden" data-sd-id="72">
+          <!-- Background Image & Gradient -->
+          <div class="absolute inset-0 z-0" data-sd-id="bg-container-3">
+            <img src="sd-asset-2024-103" alt="Logic Cover" class="w-full h-full object-cover opacity-50 group-hover:scale-105 transition-transform duration-1000">
+            <div class="absolute inset-0 bg-gradient-to-l from-transparent via-card-bg/80 to-card-bg"></div>
+          </div>
+          <div class="relative z-10 flex flex-col md:flex-row justify-between gap-6" data-sd-id="73">
+            <div class="flex-1" data-sd-id="74">
+              <div class="flex items-center gap-3 mb-4" data-sd-id="75">
+                <span class="px-3 py-1 bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-widest rounded-full border border-primary/20" data-sd-id="76">
+                  邏輯辯證
+                </span>
+                <span class="text-[10px] text-muted-foreground font-bold uppercase tracking-widest" data-sd-id="77">發布於 5小時前</span>
+              </div>
+              <h3 class="text-2xl md:text-3xl font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors mb-4 font-display" data-sd-id="78">
+                「絕對公平」在有限資源分配下的數學悖論討論
+              </h3>
+              <p class="text-muted-foreground text-base leading-relaxed max-w-3xl" data-sd-id="79">
+                如果 A 資源是離散的，我們該如何定義分配的公平性？是基於基尼係數還是夏普里值 (Shapley value)？
+              </p>
+            </div>
+            <div class="flex md:flex-col justify-between items-end md:w-32" data-sd-id="80">
+              <div class="flex -space-x-3" data-sd-id="81">
+                <div class="w-10 h-10 rounded-full border-2 border-card-bg bg-zinc-800 flex items-center justify-center text-xl shadow-sm z-10" data-sd-id="82">⚖️</div>
+              </div>
+              <div class="flex items-center gap-4 text-muted-foreground" data-sd-id="83">
+                <div class="flex items-center gap-1.5" data-sd-id="84">
+                  <iconify-icon icon="lucide:message-square" class="text-lg"></iconify-icon>
+                  <span class="text-sm font-medium" data-sd-id="85">12</span>
+                </div>
+                <div class="flex items-center gap-1.5" data-sd-id="86">
+                  <iconify-icon icon="lucide:heart" class="text-lg"></iconify-icon>
+                  <span class="text-sm font-medium" data-sd-id="87">31</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Pagination -->
+      <div class="mt-16 flex items-center justify-center gap-4" data-sd-id="88">
+        <button class="p-3 rounded-full border border-border hover:bg-primary hover:text-white transition-all" data-sd-id="89">
+          <iconify-icon icon="lucide:chevron-left" class="text-xl"></iconify-icon>
+        </button>
+        <div class="flex items-center gap-2" data-sd-id="90">
+          <span class="w-10 h-10 flex items-center justify-center bg-primary text-white rounded-lg font-bold" data-sd-id="91">1</span>
+          <span class="w-10 h-10 flex items-center justify-center hover:bg-card-bg rounded-lg cursor-pointer transition-colors" data-sd-id="92">2</span>
+          <span class="w-10 h-10 flex items-center justify-center hover:bg-card-bg rounded-lg cursor-pointer transition-colors" data-sd-id="93">3</span>
+          <span class="px-2 text-muted-foreground" data-sd-id="94">...</span>
+          <span class="w-10 h-10 flex items-center justify-center hover:bg-card-bg rounded-lg cursor-pointer transition-colors" data-sd-id="95">12</span>
+        </div>
+        <button class="p-3 rounded-full border border-border hover:bg-primary hover:text-white transition-all" data-sd-id="96">
+          <iconify-icon icon="lucide:chevron-right" class="text-xl"></iconify-icon>
+        </button>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="w-full border-t border-border p-8 flex justify-center text-center text-sm text-muted-foreground mt-24" data-sd-id="97">
+      <div class="flex flex-col items-center gap-4" data-sd-id="98">
+        <div class="flex items-center gap-6 mb-2" data-sd-id="99">
+           <a href="#" class="hover:text-primary transition-colors" data-sd-id="100">隱私條款</a>
+           <a href="#" class="hover:text-primary transition-colors" data-sd-id="101">使用者規範</a>
+           <a href="#" class="hover:text-primary transition-colors" data-sd-id="102">黨章手冊</a>
+        </div>
+        <p data-sd-id="103">© 2025 數學無法黨. All rights reserved.</p>
+      </div>
+    </footer>
+  </div>
+
+</body></html>
