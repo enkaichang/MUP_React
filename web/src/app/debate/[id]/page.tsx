@@ -54,13 +54,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     init();
 
     const roomChannel = supabase.channel(`room_${id}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, async (payload) => {
-        const roomRes = await getRoom(id);
-        if (roomRes.room) {
-          setRoom(roomRes.room);
-        } else {
-          setRoom(payload.new);
-        }
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, (payload) => {
+        setRoom((prev: any) => ({ ...prev, ...payload.new }));
       })
       .subscribe();
 

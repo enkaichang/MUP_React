@@ -22,8 +22,11 @@ export function UserDropdown({ user }: { user: SupabaseUser }) {
   }, [])
 
   // 從 Supabase 的 user.user_metadata 或 email 取出名稱
-  const avatarUrl = user?.user_metadata?.avatar_url || ''
-  const displayName = user?.user_metadata?.display_name || user?.user_metadata?.username || user?.email?.split('@')[0] || 'User'
+  const meta = user?.user_metadata || {}
+  const avatarType = meta.avatar_type || 'default'
+  const avatarValue = meta.avatar_value || ''
+  const avatarUrl = meta.avatar_url || meta.picture || ''
+  const displayName = meta.full_name || meta.name || meta.display_name || meta.username || user?.email?.split('@')[0] || 'User'
   const initial = displayName.charAt(0).toUpperCase()
 
   return (
@@ -32,8 +35,12 @@ export function UserDropdown({ user }: { user: SupabaseUser }) {
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2 focus:outline-none transition-transform hover:scale-105"
       >
-        <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-primary/20 hover:border-primary transition-colors flex items-center justify-center bg-primary/10 text-primary font-bold shadow-sm">
-          {avatarUrl ? (
+        <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-primary/20 hover:border-primary transition-colors flex items-center justify-center bg-primary/10 text-primary font-bold shadow-sm text-lg">
+          {avatarType === 'google' && avatarUrl ? (
+            <Image src={avatarUrl} alt={displayName} width={40} height={40} className="object-cover w-full h-full" />
+          ) : avatarType === 'character' || avatarType === 'emoji' ? (
+            <span>{avatarValue}</span>
+          ) : avatarUrl && avatarType === 'default' ? (
             <Image src={avatarUrl} alt={displayName} width={40} height={40} className="object-cover w-full h-full" />
           ) : (
             <span>{initial}</span>

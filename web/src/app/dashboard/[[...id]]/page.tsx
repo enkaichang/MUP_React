@@ -5,11 +5,12 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { createClient } from '@/utils/supabase/client';
 import { getUserArticles, deleteArticle } from '@/app/actions/article';
+import { getUserAvatarMetadata, updateUserAvatar } from '@/app/actions/user';
 import { useParams } from 'next/navigation';
 
 export default function DashboardPage() {
   const params = useParams();
-  const targetUserId = params?.id?.[0] as string | undefined;
+  const targetUserId = params?.id?.[0] ? decodeURIComponent(params.id[0] as string) : undefined;
   
   const [activeTab, setActiveTab] = useState<'authored' | 'liked'>('authored');
   const [view, setView] = useState<'dashboard' | 'notifications'>('dashboard');
@@ -19,6 +20,10 @@ export default function DashboardPage() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isOwnProfile, setIsOwnProfile] = useState(false);
+  const [isEditAvatarModalOpen, setIsEditAvatarModalOpen] = useState(false);
+  const [editAvatarType, setEditAvatarType] = useState<'character' | 'emoji' | 'google' | 'default'>('default');
+  const [editAvatarValue, setEditAvatarValue] = useState('');
+  const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -71,11 +76,23 @@ export default function DashboardPage() {
         totalLikes += (a.likes?.length || 0);
       });
 
+      let userAvatarMeta = null;
+      if (finalUserId) {
+        userAvatarMeta = await getUserAvatarMetadata(finalUserId);
+      }
+      const avatarType = userAvatarMeta?.avatar_type || 'default';
+      const avatarValue = userAvatarMeta?.avatar_value || '';
+      const avatarUrl = userAvatarMeta?.avatar_url || '';
+
       setUserData({
         username: profile?.username,
         name: profile?.username || profile?.display_name || currentUserEmail?.split('@')[0] || 'User',
         role: profile?.is_official ? '官方帳號' : '一般帳號',
         initial: (profile?.username || profile?.display_name || currentUserEmail || 'U')[0].toUpperCase(),
+        avatarType,
+        avatarValue,
+        avatarUrl,
+        hasGoogleAvatar: !!avatarUrl,
         stats: {
           articles: userArticles.length,
           views: totalViews,
@@ -113,6 +130,38 @@ export default function DashboardPage() {
     const profileUrl = `${window.location.origin}/dashboard/${userData?.username || ''}`;
     navigator.clipboard.writeText(profileUrl);
     alert('已複製主頁連結！');
+  };
+
+  const handleSaveAvatar = async () => {
+    if (!userData) return;
+    setIsUpdatingAvatar(true);
+    if (editAvatarType === 'character') {
+      const charArray = Array.from(editAvatarValue.trim());
+      if (charArray.length !== 1) {
+        alert('只能輸入一個非空白字元或單一 Emoji！');
+        setIsUpdatingAvatar(false);
+        return;
+      }
+    }
+    
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const res = await updateUserAvatar(user.id, editAvatarType, editAvatarValue);
+      if (res.error) {
+        alert('更新失敗：' + res.error);
+      } else {
+        alert('頭像已更新！');
+        setUserData({
+          ...userData,
+          avatarType: editAvatarType,
+          avatarValue: editAvatarValue
+        });
+        setIsEditAvatarModalOpen(false);
+        window.location.reload();
+      }
+    }
+    setIsUpdatingAvatar(false);
   };
 
   function getRankName(elo: number) {
@@ -316,8 +365,28 @@ export default function DashboardPage() {
               {/* Right Column - Profile */}
               <div className="lg:col-span-4 flex flex-col gap-6">
                 <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-8 rounded-3xl shadow-sm text-center">
-                  <div className="w-24 h-24 bg-gradient-to-br from-primary to-secondary text-white rounded-full flex items-center justify-center text-4xl font-black shadow-lg mx-auto mb-5 relative">
-                    {userData.initial}
+                  <div className="w-24 h-24 bg-gradient-to-br from-primary to-secondary text-white rounded-full flex items-center justify-center text-4xl font-black shadow-lg mx-auto mb-5 relative group overflow-hidden">
+                    {userData.avatarType === 'google' && userData.avatarUrl ? (
+                      <Image src={userData.avatarUrl} alt={userData.name} fill className="object-cover" />
+                    ) : userData.avatarType === 'character' || userData.avatarType === 'emoji' ? (
+                      <span>{userData.avatarValue}</span>
+                    ) : userData.avatarUrl && userData.avatarType === 'default' ? (
+                      <Image src={userData.avatarUrl} alt={userData.name} fill className="object-cover" />
+                    ) : (
+                      <span>{userData.initial}</span>
+                    )}
+                    {isOwnProfile && (
+                      <button 
+                        onClick={() => {
+                          setEditAvatarType(userData.avatarType || 'default');
+                          setEditAvatarValue(userData.avatarValue || '');
+                          setIsEditAvatarModalOpen(true);
+                        }}
+                        className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10"
+                      >
+                        <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                      </button>
+                    )}
                   </div>
                   <h2 className="text-2xl font-black text-foreground mb-2">{userData.name}</h2>
                   <span className="inline-block px-3 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 text-xs font-bold rounded-full tracking-wide mb-4">{userData.role}</span>
@@ -396,6 +465,67 @@ export default function DashboardPage() {
           </div>
         )}
       </main>
+
+      {/* Edit Avatar Modal */}
+      {isEditAvatarModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-background dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+            <h3 className="text-xl font-black text-foreground mb-4">編輯頭像</h3>
+            
+            <div className="space-y-4">
+              <label className="flex items-center gap-3 p-3 border border-gray-200 dark:border-zinc-800 rounded-xl cursor-pointer hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors">
+                <input type="radio" name="avatarType" value="default" checked={editAvatarType === 'default'} onChange={() => setEditAvatarType('default')} className="text-primary focus:ring-primary" />
+                <span className="font-semibold">預設 (名字首字)</span>
+              </label>
+              
+              <label className="flex items-center gap-3 p-3 border border-gray-200 dark:border-zinc-800 rounded-xl cursor-pointer hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors">
+                <input type="radio" name="avatarType" value="character" checked={editAvatarType === 'character' || editAvatarType === 'emoji'} onChange={() => setEditAvatarType('character')} className="text-primary focus:ring-primary" />
+                <div className="flex-1 flex items-center gap-3">
+                  <span className="font-semibold whitespace-nowrap">單一字元 / Emoji</span>
+                  {(editAvatarType === 'character' || editAvatarType === 'emoji') && (
+                    <input 
+                      type="text" 
+                      value={editAvatarType === 'character' || editAvatarType === 'emoji' ? editAvatarValue : ''}
+                      onChange={(e) => setEditAvatarValue(e.target.value)}
+                      placeholder="中 或 😎"
+                      className="w-24 px-2 py-1 text-center border border-gray-300 dark:border-zinc-700 rounded-md bg-transparent"
+                    />
+                  )}
+                </div>
+              </label>
+              
+              {userData?.hasGoogleAvatar && (
+                <label className="flex items-center gap-3 p-3 border border-gray-200 dark:border-zinc-800 rounded-xl cursor-pointer hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors">
+                  <input type="radio" name="avatarType" value="google" checked={editAvatarType === 'google'} onChange={() => setEditAvatarType('google')} className="text-primary focus:ring-primary" />
+                  <span className="font-semibold">Google 頭像</span>
+                  {userData.avatarUrl && (
+                    <div className="ml-auto w-8 h-8 rounded-full overflow-hidden">
+                      <Image src={userData.avatarUrl} alt="Google Avatar" width={32} height={32} />
+                    </div>
+                  )}
+                </label>
+              )}
+            </div>
+            
+            <div className="mt-6 flex justify-end gap-3">
+              <button 
+                onClick={() => setIsEditAvatarModalOpen(false)}
+                className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
+                disabled={isUpdatingAvatar}
+              >
+                取消
+              </button>
+              <button 
+                onClick={handleSaveAvatar}
+                className="px-4 py-2 text-sm font-bold bg-primary text-white hover:bg-primary/90 rounded-xl transition-colors flex items-center gap-2"
+                disabled={isUpdatingAvatar}
+              >
+                {isUpdatingAvatar ? '儲存中...' : '儲存'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
