@@ -7,7 +7,7 @@ import { ChevronLeft, Clock, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { getAllUsers } from '@/app/actions/user';
 import { createClient } from '@/utils/supabase/server';
-import DOMPurify from 'isomorphic-dompurify';
+import { SanitizedContent } from '@/components/SanitizedContent';
 import { ArticleNewsQuote } from '@/components/ArticleNewsQuote';
 
 export default async function ArticleDetailPage({
@@ -135,7 +135,7 @@ export default async function ArticleDetailPage({
             prose-th:border prose-th:border-gray-200 prose-th:px-4 prose-th:py-2.5 prose-th:font-bold prose-th:text-left prose-th:text-foreground
             prose-td:border prose-td:border-gray-200 prose-td:px-4 prose-td:py-2.5 prose-td:text-foreground/80
             prose-tr:even:bg-gray-50 dark:prose-tr:even:bg-gray-800/30 dark:prose-th:border-gray-700 dark:prose-td:border-gray-700">
-            <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.content || '') }} />
+            <SanitizedContent content={article.content || ''} />
           </div>
 
           {article.news_quote && article.news_quote.length > 0 && (
