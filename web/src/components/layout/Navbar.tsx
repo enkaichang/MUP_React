@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { NotificationDropdown } from '@/components/NotificationDropdown'
+import { UserDropdown } from './UserDropdown'
 import { createClient } from '@/utils/supabase/server'
-import { logout } from '@/app/actions/auth'
 
 export default async function Navbar() {
   const supabase = await createClient()
@@ -32,13 +32,9 @@ export default async function Navbar() {
       <div className="flex items-center gap-4 sm:gap-6">
         <NotificationDropdown />
         {user ? (
-          <form action={logout}>
-            <button type="submit" className="px-4 py-2 sm:px-5 sm:py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-all duration-300 font-bold">
-              登出
-            </button>
-          </form>
+          <UserDropdown user={user} />
         ) : (
-          <Link href="/login" className="px-4 py-2 sm:px-5 sm:py-2.5 bg-foreground dark:bg-white hover:bg-primary dark:hover:bg-primary hover:text-white dark:hover:text-white text-background dark:text-black rounded-lg transition-all duration-300 font-bold">
+          <Link href="/login" className="px-4 py-2 sm:px-5 sm:py-2.5 bg-foreground dark:bg-white hover:bg-primary dark:hover:bg-primary hover:text-white dark:hover:text-white text-background dark:text-black rounded-full transition-all duration-300 font-bold">
             登入
           </Link>
         )}

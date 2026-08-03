@@ -7,63 +7,13 @@ import {
   Users, Clock, Plus, PlusCircle, Radio, Calendar, ChevronLeft, ChevronRight, X, AlertCircle
 } from 'lucide-react';
 import { getWaitingRooms, createDebateRoom } from '@/app/actions/debate';
-
-const asyncDebatesData = [
-  {
-    id: 'crypto-fiat',
-    title: '數位貨幣是否應完全取代實體法幣？',
-    proPercent: 65,
-    conPercent: 35,
-    participants: 2842,
-    timeLeft: '剩餘 3天',
-    tag: '經濟與科技',
-    image: 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=800&auto=format&fit=crop'
-  },
-  {
-    id: 'ai-rights',
-    title: '人工智慧是否應該被賦予法律人格？',
-    proPercent: 42,
-    conPercent: 58,
-    participants: 1530,
-    timeLeft: '剩餘 5天',
-    tag: '法律與倫理',
-    image: 'https://images.unsplash.com/photo-1593508512255-86ab42a8e620?q=80&w=800&auto=format&fit=crop'
-  },
-  {
-    id: 'ubi-policy',
-    title: '全民基本收入(UBI)是解決失業的唯一數學解嗎？',
-    proPercent: 75,
-    conPercent: 25,
-    participants: 4120,
-    timeLeft: '剩餘 1天',
-    tag: '社會福利',
-    image: 'https://images.unsplash.com/photo-1579621970563-ebec7560ff3e?q=80&w=800&auto=format&fit=crop'
-  },
-  {
-    id: 'social-media',
-    title: '演算法是否過度干預人類的心智自由？',
-    proPercent: 88,
-    conPercent: 12,
-    participants: 5650,
-    timeLeft: '剩餘 7天',
-    tag: '數位權利',
-    image: 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?q=80&w=800&auto=format&fit=crop'
-  },
-  {
-    id: 'nuclear-energy',
-    title: '核能發電是實現零碳排的必要之惡？',
-    proPercent: 55,
-    conPercent: 45,
-    participants: 3420,
-    timeLeft: '剩餘 2天',
-    tag: '能源政策',
-    image: 'https://images.unsplash.com/photo-1563207153-f403bf289096?q=80&w=800&auto=format&fit=crop'
-  }
-];
+import { getArticles } from '@/app/actions/article';
 
 export default function DebatePage() {
   const router = useRouter();
   const [activeIndex, setActiveIndex] = useState(0);
+  const [asyncDebatesData, setAsyncDebatesData] = useState<any[]>([]);
+  const [loadingAsync, setLoadingAsync] = useState(true);
   
   // Live rooms state
   const [liveRooms, setLiveRooms] = useState<any[]>([]);
@@ -79,14 +29,37 @@ export default function DebatePage() {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    async function fetchRooms() {
+    async function fetchData() {
+      // Fetch live rooms
       const { rooms, error } = await getWaitingRooms();
       if (!error && rooms) {
         setLiveRooms(rooms);
       }
       setLoadingRooms(false);
+
+      // Fetch async debates
+      try {
+        const articles = await getArticles();
+        const debates = articles
+          .filter(a => a.async_debate)
+          .map(a => ({
+            id: a.id,
+            title: a.async_debate!.title,
+            proPercent: 50,
+            conPercent: 50,
+            participants: a.views || 0,
+            timeLeft: '進行中',
+            tag: (a.hashtags && a.hashtags.length > 0) ? a.hashtags[0] : '綜合討論',
+            image: (a.imgs && a.imgs.length > 0) ? a.imgs[0] : 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=800&auto=format&fit=crop'
+          }));
+        setAsyncDebatesData(debates);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoadingAsync(false);
+      }
     }
-    fetchRooms();
+    fetchData();
   }, []);
 
   const handleCreateRoom = async () => {
@@ -107,10 +80,12 @@ export default function DebatePage() {
   };
 
   const handleNext = () => {
+    if (asyncDebatesData.length === 0) return;
     setActiveIndex((prev) => (prev + 1) % asyncDebatesData.length);
   };
 
   const handlePrev = () => {
+    if (asyncDebatesData.length === 0) return;
     setActiveIndex((prev) => (prev - 1 + asyncDebatesData.length) % asyncDebatesData.length);
   };
 
@@ -128,19 +103,28 @@ export default function DebatePage() {
             </div>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">熱門議題交鋒</h2>
           </div>
-          <button className="hidden md:flex items-center gap-2 px-6 py-3 bg-white border border-gray-200 text-foreground rounded-xl font-bold hover:shadow-lg transition-all">
+          <button className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all">
             檢視全部議題 &rarr;
           </button>
         </div>
 
         {/* Carousel Container */}
-        <div className="relative w-full h-[450px] flex items-center justify-center mb-8">
-          {asyncDebatesData.map((debate, index) => {
-            // Calculate pseudo-circular wrapping
-            let displayOffset = index - activeIndex;
-            const length = asyncDebatesData.length;
-            if (displayOffset > Math.floor(length / 2)) displayOffset -= length;
-            if (displayOffset < -Math.floor(length / 2)) displayOffset += length;
+        {loadingAsync ? (
+          <div className="relative w-full h-[450px] flex items-center justify-center mb-8">
+            <div className="text-center text-muted-foreground animate-pulse">載入中...</div>
+          </div>
+        ) : asyncDebatesData.length === 0 ? (
+          <div className="text-center h-[300px] flex items-center justify-center text-muted-foreground">
+            <p>目前沒有進行中的非同步辯論。</p>
+          </div>
+        ) : (
+          <div className="relative w-full h-[450px] flex items-center justify-center mb-8">
+            {asyncDebatesData.map((debate, index) => {
+              // Calculate pseudo-circular wrapping
+              let displayOffset = index - activeIndex;
+              const length = asyncDebatesData.length;
+              if (displayOffset > Math.floor(length / 2)) displayOffset -= length;
+              if (displayOffset < -Math.floor(length / 2)) displayOffset += length;
 
             const isActive = displayOffset === 0;
             const isVisible = Math.abs(displayOffset) <= 2;
@@ -213,35 +197,38 @@ export default function DebatePage() {
               </div>
             );
           })}
-        </div>
+          </div>
+        )}
 
         {/* Carousel Controls */}
-        <div className="flex justify-center items-center gap-6">
-          <button 
-            onClick={handlePrev}
-            className="w-12 h-12 rounded-full bg-white border border-gray-200 shadow-sm flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-primary transition-all active:scale-95"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
-          
-          <div className="flex gap-2">
-            {asyncDebatesData.map((_, i) => (
-              <button 
-                key={i} 
-                onClick={() => setActiveIndex(i)}
-                className={`h-2 rounded-full transition-all duration-300 ${i === activeIndex ? 'w-8 bg-primary' : 'w-2 bg-gray-300 hover:bg-gray-400'}`}
-                aria-label={`Go to slide ${i + 1}`}
-              />
-            ))}
-          </div>
+        {asyncDebatesData.length > 0 && (
+          <div className="flex justify-center items-center gap-6">
+            <button 
+              onClick={handlePrev}
+              className="w-12 h-12 rounded-full bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 shadow-sm flex items-center justify-center text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-zinc-800 hover:text-primary dark:hover:text-primary transition-all active:scale-95"
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
+            
+            <div className="flex gap-2">
+              {asyncDebatesData.map((_, i) => (
+                <button 
+                  key={i} 
+                  onClick={() => setActiveIndex(i)}
+                  className={`h-2 rounded-full transition-all duration-300 ${i === activeIndex ? 'w-8 bg-primary' : 'w-2 bg-gray-300 dark:bg-gray-700 hover:bg-gray-400 dark:hover:bg-gray-600'}`}
+                  aria-label={`Go to slide ${i + 1}`}
+                />
+              ))}
+            </div>
 
-          <button 
-            onClick={handleNext}
-            className="w-12 h-12 rounded-full bg-white border border-gray-200 shadow-sm flex items-center justify-center text-gray-600 hover:bg-gray-50 hover:text-primary transition-all active:scale-95"
-          >
-            <ChevronRight className="w-6 h-6" />
-          </button>
-        </div>
+            <button 
+              onClick={handleNext}
+              className="w-12 h-12 rounded-full bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 shadow-sm flex items-center justify-center text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-zinc-800 hover:text-primary dark:hover:text-primary transition-all active:scale-95"
+            >
+              <ChevronRight className="w-6 h-6" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Floating Action Button for Mobile */}
@@ -263,7 +250,7 @@ export default function DebatePage() {
           </div>
           <button 
             onClick={() => setIsModalOpen(true)}
-            className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-xl font-bold hover:bg-primary/20 transition-all">
+            className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all">
             <PlusCircle className="w-5 h-5" />
             開設新房間
           </button>
@@ -300,7 +287,7 @@ export default function DebatePage() {
               </Link>
             ))
           ) : (
-            <div className="col-span-full text-center py-12 text-muted-foreground">
+            <div className="col-span-full text-center h-[300px] flex items-center justify-center text-muted-foreground">
               <p>目前沒有等待中的房間，快來開設一個吧！</p>
             </div>
           )}
@@ -380,7 +367,7 @@ export default function DebatePage() {
               <button 
                 onClick={handleCreateRoom}
                 disabled={isCreating}
-                className="w-full py-4 bg-primary text-white rounded-xl font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full py-4 bg-primary text-white rounded-full font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {isCreating ? (
                   <>

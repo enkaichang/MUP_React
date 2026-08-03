@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, use } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { getRoom, getMessages, castSpectatorVote } from '@/app/actions/debate';
@@ -22,6 +22,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
   // Floating reactions
   const [reactions, setReactions] = useState<{id: number, emoji: string, left: number}[]>([]);
   let reactionIdCounter = useRef(0);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
 
   const supabase = createClient();
 
@@ -48,10 +49,11 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
          setMessages(prev => [...prev, payload.new]);
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, (payload) => {
-         setRoom(payload.new);
-         setCurrentTurn(payload.new.current_turn);
-         setProVotes(payload.new.spectator_pro_votes || 0);
-         setConVotes(payload.new.spectator_con_votes || 0);
+         const newRoom = payload.new as any;
+         setRoom(newRoom);
+         setCurrentTurn(newRoom.current_turn);
+         setProVotes(newRoom.spectator_pro_votes || 0);
+         setConVotes(newRoom.spectator_con_votes || 0);
       })
       .subscribe();
 

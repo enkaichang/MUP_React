@@ -13,7 +13,6 @@ export default function Home() {
   return (
     <div className="w-full selection:bg-primary selection:text-white overflow-x-hidden relative">
       {/* Global Vignette Background */}
-      <div className="fixed inset-0 z-[-1] pointer-events-none bg-[radial-gradient(ellipse_at_top,_var(--color-primary)_0%,_transparent_70%)] opacity-10 dark:opacity-15"></div>
       
       {/* Hero Section */}
       <header className="relative min-h-[90vh] w-full flex flex-col items-center justify-center">

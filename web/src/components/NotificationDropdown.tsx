@@ -79,7 +79,7 @@ export function NotificationDropdown() {
     <div className="relative">
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2 text-gray-600 hover:text-gray-900 focus:outline-none"
+        className="relative p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white focus:outline-none"
       >
         <Bell className="w-6 h-6" />
         {unreadCount > 0 && (
@@ -90,9 +90,9 @@ export function NotificationDropdown() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 bg-white border border-gray-200 rounded-lg shadow-xl z-50">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-            <h3 className="font-semibold text-gray-800">通知</h3>
+        <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-lg shadow-xl z-50">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-800">
+            <h3 className="font-semibold text-gray-800 dark:text-gray-200">通知</h3>
             {unreadCount > 0 && (
               <button 
                 onClick={handleMarkAllAsRead}
@@ -112,12 +112,12 @@ export function NotificationDropdown() {
                 {notifications.map((notif) => (
                   <li 
                     key={notif.id} 
-                    className={`p-4 hover:bg-gray-50 transition-colors ${!notif.read ? 'bg-blue-50/50' : ''}`}
+                    className={`p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${!notif.read ? 'bg-blue-50/50 dark:bg-blue-900/20' : ''}`}
                   >
                     <a href={notif.link || '#'} className="block">
                       <div className="flex justify-between items-start gap-2">
                         <div className="flex-1">
-                          <p className={`text-sm ${!notif.read ? 'font-semibold text-gray-900' : 'text-gray-800'}`}>
+                          <p className={`text-sm ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-800 dark:text-gray-300'}`}>
                             {notif.title}
                           </p>
                           {notif.body && (

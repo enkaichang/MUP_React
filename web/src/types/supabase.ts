@@ -1,6 +1,6 @@
 export interface CommentReply {
   id: string;
-  user_id: string;
+  author: string;
   text: string;
   date: string;
   likes: string[];
@@ -8,7 +8,7 @@ export interface CommentReply {
 
 export interface Comment {
   id: string;
-  user_id: string;
+  author: string;
   text: string;
   date: string;
   likes: string[];
@@ -33,6 +33,26 @@ export interface NewsQuote {
   [key: string]: any;
 }
 
+export interface AsyncDebate {
+  title: string;
+  background: string;
+}
+
+export interface AsyncDebatePost {
+  id: string;
+  article_id: string;
+  user_id: string;
+  title: string;
+  content: string;
+  stance: 'pro' | 'con' | 'neutral';
+  parent_post_id: string | null;
+  liked_by_users: string[];
+  created_at: string;
+  updated_at: string;
+  author_profile?: UserProfile;
+  replies?: AsyncDebatePost[];
+}
+
 export interface Article {
   id: string;
   title: string;
@@ -48,10 +68,11 @@ export interface Article {
   pinned: boolean;
   disabled: boolean;
   poll: Poll | null;
+  async_debate?: AsyncDebate | null;
   news_quote: NewsQuote[];
   comment_summary: string | null;
   isPlaceholder?: boolean;
-  user_id?: string;
+  author?: string;
 }
 
 export interface ArticleWithScore extends Article {

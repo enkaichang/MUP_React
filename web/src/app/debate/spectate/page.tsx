@@ -75,7 +75,7 @@ export default function DebateSpectatePage() {
           />
           <button 
             onClick={handleJoinByCode} 
-            className="bg-blue-600 hover:bg-blue-700 text-white font-bold w-full sm:w-auto px-6 py-2.5 flex items-center justify-center gap-2 text-sm rounded-xl transition-colors shadow-sm"
+            className="bg-primary hover:bg-secondary text-white font-bold w-full sm:w-auto px-6 py-2.5 flex items-center justify-center gap-2 text-sm rounded-full transition-colors shadow-sm"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
             進入旁觀
@@ -132,7 +132,7 @@ export default function DebateSpectatePage() {
           <div className="text-center py-12 md:py-16">
             <svg className="w-12 h-12 text-gray-300 dark:text-zinc-700 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
             <p className="text-gray-500 dark:text-gray-400 text-sm font-bold">目前沒有進行中的辯論</p>
-            <Link href="/debate" className="mt-6 inline-flex bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-xl transition-colors shadow-sm">
+            <Link href="/debate" className="mt-6 inline-flex bg-primary hover:bg-secondary text-white font-bold py-2.5 px-6 rounded-full transition-colors shadow-sm">
               前往配對大廳
             </Link>
           </div>

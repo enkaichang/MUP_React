@@ -155,25 +155,54 @@ export async function joinRoom(roomId: string, stance: 'pro' | 'con') {
 // Join Room by Invite Code
 export async function getRoomByInviteCode(code: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  
+  // Since invite_code is a hash of the room ID and not stored in the DB,
+  // we have to fetch waiting/active rooms and find the match.
+  const { data: rooms, error } = await supabase
     .from('debate_rooms')
     .select('*')
-    .eq('invite_code', code)
-    .single();
+    .in('status', ['waiting', 'active']);
 
-  if (error || !data) return { error: '找不到該房間' };
-  return { success: true, room: data };
+  if (error || !rooms) return { error: '找不到該房間' };
+
+  for (const room of rooms) {
+    const roomCode = await roomIdToInviteCode(room.id);
+    if (roomCode === code) {
+      room.invite_code = roomCode; // attach it for client use
+      return { success: true, room };
+    }
+  }
+
+  return { error: '找不到該房間或房間已結束' };
 }
 
 // Get Room Data
 export async function getRoom(roomId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { data: room, error } = await supabase
     .from('debate_rooms')
     .select('*')
     .eq('id', roomId)
     .single();
-  return { room: data, error: error?.message };
+
+  if (error || !room) {
+    return { room: null, error: error?.message || 'Room not found' };
+  }
+
+  // Generate invite code dynamically since it's not stored in DB
+  room.invite_code = await roomIdToInviteCode(room.id);
+
+  // Fetch usernames manually to avoid join issues if foreign keys are not configured exactly as expected
+  if (room.pro_user_id) {
+    const { data: proUser } = await supabase.from('users').select('username').eq('user_id', room.pro_user_id).single();
+    if (proUser) room.pro_username = proUser.username;
+  }
+  if (room.con_user_id) {
+    const { data: conUser } = await supabase.from('users').select('username').eq('user_id', room.con_user_id).single();
+    if (conUser) room.con_username = conUser.username;
+  }
+
+  return { room, error: null };
 }
 
 // Get Messages

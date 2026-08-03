@@ -65,7 +65,7 @@ export default function ResetPasswordPage() {
           
           <Link
             href="/login"
-            className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 h-12 px-4 py-2 w-full font-black tracking-widest text-lg"
+            className="inline-flex items-center justify-center whitespace-nowrap rounded-full text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 bg-primary text-white hover:bg-secondary h-12 px-4 py-2 w-full font-black tracking-widest text-lg"
           >
             前往登入
           </Link>
@@ -95,7 +95,7 @@ export default function ResetPasswordPage() {
             無效或已過期的重設密碼連結。<br/>請重新申請密碼重設連結。
           </p>
         </div>
-        <Link href="/forgot-password" className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 h-12 px-4 py-2 w-full font-black tracking-widest text-lg">
+        <Link href="/forgot-password" className="inline-flex items-center justify-center whitespace-nowrap rounded-full text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 bg-primary text-white hover:bg-secondary h-12 px-4 py-2 w-full font-black tracking-widest text-lg">
           重新申請重設連結
         </Link>
       </div>
@@ -145,7 +145,7 @@ export default function ResetPasswordPage() {
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-blue-600 text-white hover:bg-blue-700 h-12 px-4 py-2 w-full font-black tracking-widest text-lg"
+          className="inline-flex items-center justify-center whitespace-nowrap rounded-full text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-primary text-white hover:bg-secondary h-12 px-4 py-2 w-full font-black tracking-widest text-lg"
         >
           {loading ? '處理中...' : '確認修改密碼'}
         </button>

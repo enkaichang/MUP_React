@@ -55,17 +55,31 @@ export async function register(formData: FormData) {
 
 // Standard Login
 export async function login(formData: FormData) {
-  const email = formData.get('email') as string
+  let identifier = formData.get('email') as string
   const password = formData.get('password') as string
 
-  if (!email || !password) {
+  if (!identifier || !password) {
     return { error: '請填寫所有欄位' }
   }
 
   const supabase = await createClient()
 
+  // If identifier is not an email, treat it as a username and look up the email
+  if (!identifier.includes('@')) {
+    const { data: userRow, error: lookupError } = await supabase
+      .from('users')
+      .select('email')
+      .eq('username', identifier)
+      .single()
+
+    if (lookupError || !userRow?.email) {
+      return { error: '找不到此帳號名稱' }
+    }
+    identifier = userRow.email
+  }
+
   const { data, error } = await supabase.auth.signInWithPassword({
-    email,
+    email: identifier,
     password,
   })
 

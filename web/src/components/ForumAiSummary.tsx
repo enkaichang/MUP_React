@@ -159,7 +159,7 @@ export default function ForumAiSummary() {
         <button 
           onClick={handleSearch}
           disabled={loading || !keyword.trim()}
-          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 md:py-4 rounded-xl transition-all shadow-md shadow-blue-500/20 disabled:opacity-50"
+          className="w-full bg-primary hover:bg-secondary text-white font-bold py-3 md:py-4 rounded-full transition-all shadow-md shadow-primary/20 disabled:opacity-50"
         >
           搜尋並過濾媒體
         </button>
@@ -200,7 +200,7 @@ export default function ForumAiSummary() {
             {step === 'preview' && !loading && (
               <button 
                 onClick={handleGenerateSummary}
-                className="w-full bg-zinc-800 dark:bg-zinc-800 hover:bg-zinc-900 dark:hover:bg-zinc-700 text-white font-bold py-3 md:py-4 rounded-xl transition-all shadow-md"
+                className="w-full bg-zinc-800 dark:bg-zinc-800 hover:bg-zinc-900 dark:hover:bg-zinc-700 text-white font-bold py-3 md:py-4 rounded-full transition-all shadow-md"
               >
                 產生時事分析
               </button>
@@ -245,7 +245,7 @@ export default function ForumAiSummary() {
               <button 
                 onClick={handleGenerateImage}
                 disabled={isGeneratingImage}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition-all shadow-md shadow-blue-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                className="w-full bg-primary hover:bg-secondary text-white font-bold py-3 rounded-full transition-all shadow-md shadow-primary/20 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {isGeneratingImage ? (
                   <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div> 繪製中...</>
@@ -273,7 +273,7 @@ export default function ForumAiSummary() {
                 <button 
                   onClick={handlePublish}
                   disabled={isPublishing}
-                  className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-full font-bold transition-all shadow-md shadow-blue-500/20 disabled:opacity-50"
+                  className="w-full sm:w-auto bg-primary hover:bg-secondary text-white px-8 py-3 rounded-full font-bold transition-all shadow-md shadow-primary/20 disabled:opacity-50"
                 >
                   {isPublishing ? '發布中...' : '確認發布'}
                 </button>

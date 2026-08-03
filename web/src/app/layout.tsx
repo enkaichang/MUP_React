@@ -31,6 +31,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-screen flex flex-col" suppressHydrationWarning>
+        <div className="fixed inset-0 z-[-1] pointer-events-none bg-[radial-gradient(ellipse_at_top,_var(--color-primary)_0%,_transparent_70%)] opacity-10 dark:opacity-15"></div>
         <Navbar />
         <main className="flex-grow flex flex-col items-center w-full">
           <div className="w-full flex flex-col flex-grow">

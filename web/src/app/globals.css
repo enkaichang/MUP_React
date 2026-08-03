@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
 
 :root {
   --background: #ffffff;
@@ -10,6 +12,8 @@
   --color-foreground: var(--foreground);
   --color-primary: #3A7CA5;
   --color-secondary: #81B2D1;
+  --color-success: #3A7CA5; /* 採用與品牌主色相同的藍色 */
+  --color-error: #D15E5E; /* 稍微明亮一點的珊瑚紅，保持優雅但更有精神 */
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -18,6 +22,8 @@
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
+    --color-primary: #81B2D1;
+    --color-secondary: #94a3b8;
   }
 }
 

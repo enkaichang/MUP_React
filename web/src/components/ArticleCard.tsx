@@ -32,17 +32,17 @@ export function ArticleCard({ article }: ArticleCardProps) {
 
   return (
     <Link href={`/forum/${article.id}`} className="block">
-      <div className="bg-white border border-gray-200 rounded-lg p-5 shadow-sm hover:shadow-md transition-shadow duration-200">
+      <div className="bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-lg p-5 shadow-sm hover:shadow-md transition-shadow duration-200">
         
         <div className="flex justify-between items-start mb-2">
-          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
             {article.pinned && <Pin className="w-5 h-5 text-red-500 fill-current" />}
             {article.title}
           </h2>
-          <span className="text-sm text-gray-500 whitespace-nowrap">{dateText}</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">{dateText}</span>
         </div>
         
-        <p className="text-gray-600 text-sm mb-4 line-clamp-3">
+        <p className="text-gray-600 dark:text-gray-300 text-sm mb-4 line-clamp-3">
           {snippet}
         </p>
 
@@ -50,13 +50,13 @@ export function ArticleCard({ article }: ArticleCardProps) {
           
           <div className="flex gap-2 flex-wrap">
             {article.hashtags?.map((tag) => (
-              <span key={tag} className="bg-gray-100 text-gray-600 px-2 py-1 rounded-full text-xs font-medium">
+              <span key={tag} className="bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-2 py-1 rounded-full text-xs font-medium">
                 #{tag}
               </span>
             ))}
           </div>
 
-          <div className="flex items-center gap-4 text-sm text-gray-500">
+          <div className="flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
             <div className="flex items-center gap-1" title="觀看數">
               <Eye className="w-4 h-4" />
               <span>{viewCount}</span>

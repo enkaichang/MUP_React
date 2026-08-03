@@ -150,13 +150,13 @@ export default function MemberBenefitsPage() {
           <div className="flex flex-col sm:flex-row justify-center items-center gap-4 pt-2">
             <Link
               href="/register"
-              className="w-full sm:w-auto px-8 py-3.5 bg-white text-blue-600 font-extrabold text-sm md:text-base rounded-xl hover:bg-gray-50 transition-all shadow-md text-center"
+              className="w-full sm:w-auto px-8 py-3.5 bg-white text-blue-600 font-extrabold text-sm md:text-base rounded-full hover:bg-gray-50 transition-all shadow-md text-center"
             >
               立即免費註冊
             </Link>
             <Link
               href="/login"
-              className="w-full sm:w-auto px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white border border-blue-400 font-bold text-sm md:text-base rounded-xl transition-all text-center"
+              className="w-full sm:w-auto px-8 py-3.5 bg-primary hover:bg-secondary text-white border border-primary/40 font-bold text-sm md:text-base rounded-full transition-all text-center"
             >
               已有帳號？前往登入
             </Link>
