@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, use } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
-import { getRoom, getMessages, sendMessage, endTurn, castSpectatorVote, judgeDebate } from '@/app/actions/debate';
+import { getRoom, getMessages, sendMessage, endTurn, castSpectatorVote, judgeDebate, joinRoom } from '@/app/actions/debate';
 
 export default function DebateRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -18,6 +18,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [isJudging, setIsJudging] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isJoining, setIsJoining] = useState(false);
   
   const [isSoundEnabled, setIsSoundEnabled] = useState(false);
   const isSoundEnabledRef = useRef(false);
@@ -169,6 +170,23 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         setRoom((prev: any) => ({ ...prev, judge_result: res.result, winner: res.winner, status: 'judged' }));
       }
       setIsJudgeModalOpen(true);
+    }
+  };
+
+  const handleJoin = async (stance: 'pro' | 'con') => {
+    setIsJoining(true);
+    const res = await joinRoom(id, stance);
+    if (res.error) {
+      alert(res.error);
+      setIsJoining(false);
+    } else {
+      // Refresh room
+      const roomRes = await getRoom(id);
+      if (roomRes.room) {
+        setRoom(roomRes.room);
+        setMyRole(stance);
+      }
+      setIsJoining(false);
     }
   };
 
@@ -376,12 +394,20 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               <div className={`flex items-center gap-4 p-5 rounded-3xl transition-all border ${currentTurn === 'pro' ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/50' : 'bg-muted/30 border-gray-200 dark:border-gray-800'}`}>
                 <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-white font-display font-bold text-xl">正</div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-base text-foreground">{room.pro_username || '正方選手'}</p>
+                  <p className="font-bold text-base text-foreground">{room.pro_username || '等待加入...'}</p>
                   <p className="text-xs font-medium text-muted-foreground mt-1">贊成</p>
                 </div>
-                {currentTurn === 'pro' && (
+                {room.status === 'waiting' && !room.pro_user_id && myRole === 'spectator' ? (
+                  <button 
+                    onClick={() => handleJoin('pro')}
+                    disabled={isJoining}
+                    className="px-4 py-2 bg-primary text-white text-xs font-bold rounded-full hover:bg-primary/90 transition-colors flex-shrink-0"
+                  >
+                    {isJoining ? '加入中...' : '加入正方'}
+                  </button>
+                ) : currentTurn === 'pro' ? (
                   <svg className="w-6 h-6 text-primary animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
-                )}
+                ) : null}
               </div>
               
               <div className="text-center text-[10px] font-bold text-muted-foreground uppercase tracking-[0.4em] py-2">VS</div>
@@ -389,12 +415,20 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               <div className={`flex items-center gap-4 p-5 rounded-3xl transition-all border ${currentTurn === 'con' ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/50' : 'bg-muted/30 border-gray-200 dark:border-gray-800'}`}>
                 <div className="w-14 h-14 rounded-full bg-gray-600 dark:bg-gray-700 flex items-center justify-center text-white font-display font-bold text-xl">反</div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-bold text-base text-foreground">{room.con_username || '反方選手'}</p>
+                  <p className="font-bold text-base text-foreground">{room.con_username || '等待加入...'}</p>
                   <p className="text-xs font-medium text-muted-foreground mt-1">反對</p>
                 </div>
-                {currentTurn === 'con' && (
+                {room.status === 'waiting' && !room.con_user_id && myRole === 'spectator' ? (
+                  <button 
+                    onClick={() => handleJoin('con')}
+                    disabled={isJoining}
+                    className="px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white text-xs font-bold rounded-full transition-colors flex-shrink-0"
+                  >
+                    {isJoining ? '加入中...' : '加入反方'}
+                  </button>
+                ) : currentTurn === 'con' ? (
                   <svg className="w-6 h-6 text-primary animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
-                )}
+                ) : null}
               </div>
             </div>
             
