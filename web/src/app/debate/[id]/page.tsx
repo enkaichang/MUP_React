@@ -16,6 +16,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [isVoted, setIsVoted] = useState(false);
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   const [isJudging, setIsJudging] = useState(false);
+  const [judgeProgress, setJudgeProgress] = useState(0);
+  const judgeProgressIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const hasTriggeredJudgeRef = useRef(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
@@ -173,18 +176,53 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   };
 
   const handleJudge = async () => {
+    if (isJudging) return;
     setIsJudging(true);
+    setJudgeProgress(8);
+
+    if (judgeProgressIntervalRef.current) {
+      clearInterval(judgeProgressIntervalRef.current);
+    }
+
+    judgeProgressIntervalRef.current = setInterval(() => {
+      setJudgeProgress((prev) => {
+        if (prev >= 92) return prev;
+        const step = Math.random() * 8 + 3;
+        return Math.min(92, Math.round(prev + step));
+      });
+    }, 400);
+
     const res = await judgeDebate(id);
-    setIsJudging(false);
+
+    if (judgeProgressIntervalRef.current) {
+      clearInterval(judgeProgressIntervalRef.current);
+    }
+
     if (res?.error) {
+      setIsJudging(false);
+      setJudgeProgress(0);
+      hasTriggeredJudgeRef.current = false;
       alert(res.error);
     } else {
-      if (res.result) {
-        setRoom((prev: any) => ({ ...prev, judge_result: res.result, winner: res.winner, status: 'judged' }));
-      }
-      setIsJudgeModalOpen(true);
+      setJudgeProgress(100);
+      setTimeout(() => {
+        setIsJudging(false);
+        if (res.result) {
+          setRoom((prev: any) => ({ ...prev, judge_result: res.result, winner: res.winner, status: 'judged' }));
+        }
+        setIsJudgeModalOpen(true);
+      }, 600);
     }
   };
+
+  useEffect(() => {
+    if (room?.status === 'completed' && !room?.judge_result && !isJudging && !hasTriggeredJudgeRef.current) {
+      hasTriggeredJudgeRef.current = true;
+      handleJudge();
+    } else if (room?.status === 'judged' && room?.judge_result) {
+      setIsJudgeModalOpen(true);
+    }
+  }, [room?.status, room?.judge_result]);
 
   const handleJoin = async (stance: 'pro' | 'con') => {
     setIsJoining(true);
@@ -516,29 +554,44 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               </button>
             </div>
             
-            {/* Judge Button */}
-            {(room.status === 'completed' || room.status === 'judged') && (
+            {/* AI Judge Scoring Progress Bar */}
+            {(isJudging || (room.status === 'completed' && !room.judge_result)) && (
+              <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800 animate-in fade-in">
+                <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-3xl p-6 shadow-sm">
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                      <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                      <span className="text-sm font-bold text-foreground">AI 裁判評分中...</span>
+                    </div>
+                    <span className="text-sm font-mono font-bold text-primary">{judgeProgress}%</span>
+                  </div>
+                  <div className="w-full h-3 bg-muted rounded-full overflow-hidden mb-3">
+                    <div 
+                      className="h-full bg-primary rounded-full transition-all duration-300 ease-out" 
+                      style={{ width: `${judgeProgress}%` }}
+                    ></div>
+                  </div>
+                  <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+                    <span>
+                      {judgeProgress < 30 && "正在整理雙方申論、質詢與結論紀錄..."}
+                      {judgeProgress >= 30 && judgeProgress < 70 && "AI 裁判正進行多面向嚴謹評比..."}
+                      {judgeProgress >= 70 && judgeProgress < 95 && "計算最終得分與撰寫評審講評中..."}
+                      {judgeProgress >= 95 && "評分完成！即將顯示結果..."}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* View Judge Result Button */}
+            {room.status === 'judged' && !isJudging && (
               <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800">
-                {room.status === 'judged' ? (
-                  <button 
-                    onClick={() => setIsJudgeModalOpen(true)}
-                    className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-full text-sm transition-all shadow-md flex items-center justify-center gap-2"
-                  >
-                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg> 查看 AI 裁判結果
-                  </button>
-                ) : (
-                  <button 
-                    onClick={handleJudge}
-                    disabled={isJudging}
-                    className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-full text-sm transition-all shadow-md disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isJudging ? (
-                      <><div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> AI 裁判評分中...</>
-                    ) : (
-                      <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg> 呼叫 AI 裁判結算</>
-                    )}
-                  </button>
-                )}
+                <button 
+                  onClick={() => setIsJudgeModalOpen(true)}
+                  className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-full text-sm transition-all shadow-md flex items-center justify-center gap-2"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg> 查看 AI 裁判結果
+                </button>
               </div>
             )}
           </div>

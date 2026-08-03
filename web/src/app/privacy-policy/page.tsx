@@ -17,7 +17,7 @@ export default function PrivacyPolicyPage() {
           PRIVACY POLICY / 數學無法黨
         </p>
         <p className="text-gray-400 dark:text-zinc-500 text-sm mt-4">
-          最後更新日期：2026 年 7 月 10 日
+          最後更新日期：2026 年 8 月 3 日
         </p>
       </div>
 
@@ -118,7 +118,7 @@ export default function PrivacyPolicyPage() {
           <ul className="list-disc list-inside text-gray-600 dark:text-gray-300 leading-relaxed mt-3 space-y-2">
             <li><span className="font-semibold text-gray-900 dark:text-white">辯論評分：</span>本站會將您在辯論系統中的發言儲存於雲端資料庫，並於辯論結束後將發言內容送交大語言模型進行分析與評分，評分結果亦會儲存於雲端。</li>
             <li><span className="font-semibold text-gray-900 dark:text-white">留言總結：</span>本站會定期將文章標題、內容，以及留言區的所有回覆內容（包含留言者的使用者名稱及發言文字）送交大語言模型處理，以自動生成論點分析與摘要。</li>
-            <li><span className="font-semibold text-gray-900 dark:text-white">第三方 API 處理：</span>上述功能所使用的大語言模型為 Nvidia NIM API 所提供的模型（目前為 Google Gemma 4 31B-it 代稱之模型），您的相關資料（發言內容、留言及帳號名稱）將會傳輸給 Nvidia 公司處理，請知悉。</li>
+            <li><span className="font-semibold text-gray-900 dark:text-white">第三方 API 處理：</span>上述功能所使用的大語言模型為 Nvidia NIM API 所提供的模型（目前為 OpenAI gpt-oss-120b 代稱之模型），您的相關資料（發言內容、留言及帳號名稱）將會傳輸給 Nvidia 公司處理，請知悉。</li>
           </ul>
         </section>
 

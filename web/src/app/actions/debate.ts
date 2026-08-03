@@ -461,6 +461,10 @@ async function advanceTurn(roomId: string, currentRole: 'pro' | 'con', isEndTurn
   if (systemMsgToInsert) {
     await supabase.from('debate_messages').insert({ room_id: roomId, role: 'system', content: systemMsgToInsert });
   }
+
+  if (newTurn === null) {
+    judgeDebate(roomId).catch(err => console.error("Auto judgeDebate error:", err));
+  }
 }
 
 // Send Message
