@@ -397,7 +397,6 @@ async function advanceTurn(roomId: string, currentRole: 'pro' | 'con', isEndTurn
   const updates: any = {
     current_turn: newTurn,
     phase: newPhase,
-    questioner: newQuestioner,
   };
   
   if (newTurn === null) {

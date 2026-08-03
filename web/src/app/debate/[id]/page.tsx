@@ -364,7 +364,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               </button>
               <button 
                 onClick={handleEndTurn}
-                disabled={myRole === 'spectator' || currentTurn !== myRole || room?.phase !== 'cross_exam' || room?.questioner !== myRole}
+                disabled={myRole === 'spectator' || currentTurn !== myRole || room?.phase !== 'cross_exam'}
                 className="bg-background hover:bg-muted text-foreground font-bold px-6 h-16 rounded-full flex items-center justify-center gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 hidden md:flex disabled:opacity-50"
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg>
