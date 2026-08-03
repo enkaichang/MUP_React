@@ -4,6 +4,15 @@ import { useState, useEffect, useRef, use } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { getRoom, getMessages, sendMessage, endTurn, castSpectatorVote, judgeDebate, joinRoom } from '@/app/actions/debate';
+import ScoreRadarChart from '@/components/ScoreRadarChart';
+
+function formatModelName(modelStr?: string) {
+  if (!modelStr) return 'AI 裁判';
+  if (modelStr.includes('gpt-oss')) return 'GPT-OSS 120B';
+  if (modelStr.includes('nemotron')) return 'NVIDIA Nemotron 120B';
+  if (modelStr.includes('gemma')) return 'Google Gemma 4 31B';
+  return modelStr;
+}
 
 export default function DebateRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -620,7 +629,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                     <div className="inline-block px-8 py-3 bg-primary text-white rounded-full text-xl font-bold mb-4 shadow-lg border border-primary/20">
                         {room.judge_result.winner === 'pro' ? '🏆 正方 獲勝' : room.judge_result.winner === 'con' ? '🏆 反方 獲勝' : '🤝 平手'}
                     </div>
-                    <div className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">AI 裁判一致判定</div>
+                    <div className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">
+                      {room.judge_result?.model ? `${formatModelName(room.judge_result.model)} 裁判判定` : 'AI 裁判一致判定'}
+                    </div>
                   </div>
                   
                   <div className="mb-8">
@@ -634,15 +645,12 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   </div>
 
                   {room.judge_result.scores && (
-                      <div className="mb-8 grid grid-cols-2 gap-6">
-                         <div>
-                            <h5 className="font-bold text-[10px] uppercase tracking-widest text-muted-foreground mb-3">正方分數</h5>
-                            <pre className="text-xs bg-muted text-foreground p-5 rounded-2xl overflow-x-auto border border-gray-200 dark:border-gray-800 custom-scrollbar">{JSON.stringify(room.judge_result.scores.pro, null, 2)}</pre>
-                         </div>
-                         <div>
-                            <h5 className="font-bold text-[10px] uppercase tracking-widest text-muted-foreground mb-3">反方分數</h5>
-                            <pre className="text-xs bg-muted text-foreground p-5 rounded-2xl overflow-x-auto border border-gray-200 dark:border-gray-800 custom-scrollbar">{JSON.stringify(room.judge_result.scores.con, null, 2)}</pre>
-                         </div>
+                      <div className="mb-8">
+                         <ScoreRadarChart
+                           scores={room.judge_result.scores}
+                           proName={room.pro_username ? `正方 (${room.pro_username})` : '正方'}
+                           conName={room.con_username ? `反方 (${room.con_username})` : '反方'}
+                         />
                       </div>
                   )}
                 </>

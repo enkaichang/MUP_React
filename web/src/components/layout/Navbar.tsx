@@ -2,6 +2,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { NotificationDropdown } from '@/components/NotificationDropdown'
 import { UserDropdown } from './UserDropdown'
+import { MobileMenu } from './MobileMenu'
 import { createClient } from '@/utils/supabase/server'
 
 export default async function Navbar() {
@@ -11,7 +12,7 @@ export default async function Navbar() {
   return (
     <nav className="sticky top-0 z-[100] w-full px-6 py-4 flex items-center justify-between text-sm font-medium tracking-tight bg-background/80 backdrop-blur-md border-b border-gray-200 dark:border-gray-800">
       <div className="flex items-center gap-10">
-        <Link href="/" className="flex items-center gap-3 group">
+        <Link href="/" className="flex items-center gap-3 group flex-shrink-0">
           <Image src="/logo.png" alt="數學無法黨 Logo" width={40} height={40} className="object-contain transition-transform group-hover:scale-105" />
           <div className="hidden sm:flex flex-col">
             <span className="font-bold text-lg text-foreground group-hover:text-primary transition-colors leading-tight font-display">
@@ -34,10 +35,11 @@ export default async function Navbar() {
         {user ? (
           <UserDropdown user={user} />
         ) : (
-          <Link href="/login" className="px-4 py-2 sm:px-5 sm:py-2.5 bg-foreground dark:bg-white hover:bg-primary dark:hover:bg-primary hover:text-white dark:hover:text-white text-background dark:text-black rounded-full transition-all duration-300 font-bold">
+          <Link href="/login" className="hidden sm:inline-flex px-4 py-2 sm:px-5 sm:py-2.5 bg-foreground dark:bg-white hover:bg-primary dark:hover:bg-primary hover:text-white dark:hover:text-white text-background dark:text-black rounded-full transition-all duration-300 font-bold">
             登入
           </Link>
         )}
+        <MobileMenu user={user} />
       </div>
     </nav>
   )

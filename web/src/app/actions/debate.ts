@@ -244,10 +244,12 @@ export async function getRoom(roomId: string) {
       if (typeof scoresObj === 'string') {
         try { scoresObj = JSON.parse(scoresObj); } catch(e){}
       }
+      const model = (judgment as any).ai_model || (scoresObj && (scoresObj as any)._model);
       room.judge_result = {
         winner: judgment.winner,
         reasoning: judgment.ai_reasoning,
-        scores: scoresObj
+        scores: scoresObj,
+        model
       };
     }
   }
@@ -687,10 +689,12 @@ export async function judgeDebate(roomId: string) {
         if (typeof scoresObj === 'string') {
             try { scoresObj = JSON.parse(scoresObj); } catch(e){}
         }
+        const model = (existingJudgment as any).ai_model || (scoresObj && (scoresObj as any)._model);
         const resultObj = {
             winner: existingJudgment.winner,
             reasoning: existingJudgment.ai_reasoning,
-            scores: scoresObj
+            scores: scoresObj,
+            model
         };
         return { success: true, result: resultObj, winner: existingJudgment.winner };
     }
@@ -722,6 +726,7 @@ export async function judgeDebate(roomId: string) {
         ];
 
         let content: string | null = null;
+        let usedModel: string = '';
         let lastErrorMsg = '';
 
         for (const model of candidateModels) {
@@ -756,6 +761,7 @@ export async function judgeDebate(roomId: string) {
             const resContent = data?.choices?.[0]?.message?.content;
             if (resContent && typeof resContent === 'string' && resContent.trim().length > 0) {
                 content = resContent;
+                usedModel = model;
                 console.log(`[Judge AI] Successfully received response from model: ${model}`);
                 break;
             } else {
@@ -772,15 +778,15 @@ export async function judgeDebate(roomId: string) {
         return { error: `AI 評分服務暫時無法回應（備援模型皆嘗試失敗）: ${lastErrorMsg}` };
     }
         
-        let resultObj;
+        let resultObj: any;
         try {
             content = content.trim();
-            if (content.startsWith("\`\`\`json")) {
+            if (content.startsWith("```json")) {
                 content = content.substring(7);
-            } else if (content.startsWith("\`\`\`")) {
+            } else if (content.startsWith("```")) {
                 content = content.substring(3);
             }
-            if (content.endsWith("\`\`\`")) {
+            if (content.endsWith("```")) {
                 content = content.substring(0, content.length - 3);
             }
             resultObj = JSON.parse(content);
@@ -797,6 +803,7 @@ export async function judgeDebate(roomId: string) {
              }
         }
         
+        resultObj.model = usedModel;
         const winner = resultObj.winner;
         
         const spectatorPro = room.spectator_pro_votes || 0;
@@ -805,13 +812,17 @@ export async function judgeDebate(roomId: string) {
         if (spectatorPro > spectatorCon) spectatorWinner = "pro";
         else if (spectatorCon > spectatorPro) spectatorWinner = "con";
 
+        const scoresToStore = typeof resultObj.scores === 'object' && resultObj.scores !== null
+            ? { ...resultObj.scores, _model: usedModel }
+            : resultObj.scores;
+
         const { error: insertError } = await supabase
             .from('debate_judgments')
             .upsert({
                 room_id: roomId,
                 winner: winner,
                 ai_reasoning: resultObj.reasoning,
-                ai_scores: resultObj.scores,
+                ai_scores: scoresToStore,
                 spectator_winner: spectatorWinner,
                 spectator_pro_votes: spectatorPro,
                 spectator_con_votes: spectatorCon,
