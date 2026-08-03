@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { 
   Users, Clock, Plus, PlusCircle, Radio, Calendar, ChevronLeft, ChevronRight, X, AlertCircle
 } from 'lucide-react';
-import { getWaitingRooms, createDebateRoom } from '@/app/actions/debate';
+import { getWaitingRooms, createDebateRoom, getRoomByInviteCode } from '@/app/actions/debate';
 import { getArticles } from '@/app/actions/article';
 
 export default function DebatePage() {
@@ -27,6 +27,12 @@ export default function DebatePage() {
   const [visibility, setVisibility] = useState<'public'|'private'>('public');
   const [isCreating, setIsCreating] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Join modal state
+  const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [isJoining, setIsJoining] = useState(false);
+  const [joinErrorMsg, setJoinErrorMsg] = useState('');
 
   useEffect(() => {
     async function fetchData() {
@@ -77,6 +83,37 @@ export default function DebatePage() {
     } else if (res.room) {
       router.push(`/debate/${res.room.id}`);
     }
+  };
+
+  const handleJoinRoom = async () => {
+    if (!joinCode.trim()) {
+      setJoinErrorMsg('請輸入邀請碼');
+      return;
+    }
+    setIsJoining(true);
+    setJoinErrorMsg('');
+    const res = await getRoomByInviteCode(joinCode.trim());
+    setIsJoining(false);
+    
+    if (res.error) {
+      setJoinErrorMsg(res.error);
+    } else if (res.room) {
+      router.push(`/debate/${res.room.id}`);
+    }
+  };
+
+  const formatInviteCodeInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    let val = e.target.value.toUpperCase().replace(/[^A-Z]/g, '');
+    if (val.length > 9) val = val.slice(0, 9);
+    
+    // add dashes back
+    if (val.length > 6) {
+      val = `${val.slice(0,3)}-${val.slice(3,6)}-${val.slice(6)}`;
+    } else if (val.length > 3) {
+      val = `${val.slice(0,3)}-${val.slice(3)}`;
+    }
+    
+    setJoinCode(val);
   };
 
   const handleNext = () => {
@@ -232,14 +269,23 @@ export default function DebatePage() {
       </div>
 
       {/* Floating Action Button for Mobile */}
-      <div className="fixed bottom-8 right-8 z-[60] lg:hidden">
-        <button className="w-16 h-16 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all">
-          <Plus className="text-3xl w-8 h-8" />
+      <div className="fixed bottom-8 right-8 z-[60] lg:hidden flex flex-col gap-4">
+        <button 
+          onClick={() => setIsJoinModalOpen(true)}
+          className="w-14 h-14 bg-gray-900 text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
+        >
+          <Plus className="text-2xl w-6 h-6" />
+        </button>
+        <button 
+          onClick={() => setIsModalOpen(true)}
+          className="w-16 h-16 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
+        >
+          <PlusCircle className="text-3xl w-8 h-8" />
         </button>
       </div>
 
       {/* Live Debate Lobby */}
-      <div className="mt-24 pt-16 border-t border-gray-200">
+      <div className="mt-24 pt-16 border-t border-gray-200 dark:border-gray-800">
         <div className="flex items-center justify-between mb-10">
           <div>
             <div className="flex items-center gap-3 mb-4">
@@ -248,12 +294,20 @@ export default function DebatePage() {
             </div>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">正在進行中的現場交鋒</h2>
           </div>
-          <button 
-            onClick={() => setIsModalOpen(true)}
-            className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all">
-            <PlusCircle className="w-5 h-5" />
-            開設新房間
-          </button>
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => setIsJoinModalOpen(true)}
+              className="hidden md:flex items-center gap-2 px-6 py-3 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-all">
+              <Plus className="w-5 h-5" />
+              輸入邀請碼
+            </button>
+            <button 
+              onClick={() => setIsModalOpen(true)}
+              className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all">
+              <PlusCircle className="w-5 h-5" />
+              開設新房間
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -264,9 +318,9 @@ export default function DebatePage() {
             </div>
           ) : liveRooms.length > 0 ? (
             liveRooms.map((room) => (
-              <Link key={room.id} href={`/debate/${room.id}`} className="group block bg-white border border-gray-200 rounded-[2rem] p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 transition-all duration-500">
+              <Link key={room.id} href={`/debate/${room.id}`} className="group block bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 dark:hover:border-primary/40 transition-all duration-500">
                 <div className="flex justify-between items-start mb-6">
-                  <span className="px-3 py-1 bg-gray-100 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">自訂主題</span>
+                  <span className="px-3 py-1 bg-gray-100 dark:bg-gray-800 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">自訂主題</span>
                   <div className="flex items-center gap-1.5 text-xs text-error font-bold">
                     <Radio className="w-4 h-4 animate-pulse" />
                     WAITING
@@ -297,10 +351,10 @@ export default function DebatePage() {
       {/* Create Room Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-[2rem] shadow-2xl max-w-lg w-full p-8 border border-gray-200 relative animate-in fade-in zoom-in duration-300">
+          <div className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300">
             <button 
               onClick={() => setIsModalOpen(false)} 
-              className="absolute top-6 right-6 text-gray-400 hover:text-gray-900 transition-colors"
+              className="absolute top-6 right-6 text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
             >
               <X className="w-6 h-6" />
             </button>
@@ -314,51 +368,51 @@ export default function DebatePage() {
             
             <div className="space-y-6 text-left">
               <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">辯論主題</label>
+                <label className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">辯論主題</label>
                 <input 
                   type="text" 
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="請輸入辯論主題..."
-                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#1a1a1a] text-foreground placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                 />
               </div>
               
               <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">辯論說明（選填）</label>
+                <label className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">辯論說明（選填）</label>
                 <textarea 
                   rows={2} 
                   value={desc}
                   onChange={(e) => setDesc(e.target.value)}
                   placeholder="提供更多背景資訊..."
-                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none"
+                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#1a1a1a] text-foreground placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none"
                 ></textarea>
               </div>
 
               <div className="flex gap-4">
-                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'pro' ? 'border-primary bg-primary text-white' : 'border-gray-200 text-gray-500 hover:border-primary/50'}`}>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'pro' ? 'border-primary bg-primary text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-primary/50 dark:hover:border-primary/50'}`}>
                   <input type="radio" name="stance" value="pro" checked={stance === 'pro'} onChange={() => setStance('pro')} className="hidden" />
                   👍 正方（贊成）
                 </label>
-                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'con' ? 'border-red-500 bg-red-500 text-white' : 'border-gray-200 text-gray-500 hover:border-red-500/50'}`}>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'con' ? 'border-red-500 bg-red-500 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-red-500/50 dark:hover:border-red-500/50'}`}>
                   <input type="radio" name="stance" value="con" checked={stance === 'con'} onChange={() => setStance('con')} className="hidden" />
                   👎 反方（反對）
                 </label>
               </div>
 
               <div className="flex gap-4">
-                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'public' ? 'border-primary bg-primary/5 text-primary' : 'border-gray-200 text-gray-500 hover:border-primary/50'}`}>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'public' ? 'border-primary bg-primary/5 text-primary' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-primary/50 dark:hover:border-primary/50'}`}>
                   <input type="radio" name="visibility" value="public" checked={visibility === 'public'} onChange={() => setVisibility('public')} className="hidden" />
                   🌍 公開（大廳可見）
                 </label>
-                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'private' ? 'border-gray-800 bg-gray-50 text-gray-800' : 'border-gray-200 text-gray-500 hover:border-gray-400'}`}>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'private' ? 'border-gray-800 dark:border-gray-600 bg-gray-50 dark:bg-gray-800 text-gray-800 dark:text-gray-200' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500'}`}>
                   <input type="radio" name="visibility" value="private" checked={visibility === 'private'} onChange={() => setVisibility('private')} className="hidden" />
                   🔒 私人（僅邀請碼）
                 </label>
               </div>
 
               {errorMsg && (
-                <div className="flex items-center gap-2 text-red-500 text-sm font-bold bg-red-50 p-3 rounded-lg">
+                <div className="flex items-center gap-2 text-red-500 text-sm font-bold bg-red-50 dark:bg-red-900/20 p-3 rounded-lg">
                   <AlertCircle className="w-4 h-4" />
                   {errorMsg}
                 </div>
@@ -378,6 +432,67 @@ export default function DebatePage() {
                   <>
                     <PlusCircle className="w-5 h-5" />
                     建立辯論房間
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Join Room Modal */}
+      {isJoinModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300">
+            <button 
+              onClick={() => setIsJoinModalOpen(false)} 
+              className="absolute top-6 right-6 text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <div className="text-center mb-8">
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 mb-4">
+                <Plus className="w-8 h-8" />
+              </div>
+              <h3 className="text-2xl font-bold text-foreground font-display">加入私人房間</h3>
+              <p className="text-sm text-muted-foreground mt-2">請輸入邀請碼</p>
+            </div>
+            
+            <div className="space-y-6 text-left">
+              <div>
+                <label className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">邀請碼</label>
+                <input 
+                  type="text" 
+                  value={joinCode}
+                  onChange={formatInviteCodeInput}
+                  placeholder="例如: ABC-DEF-GHI"
+                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#1a1a1a] text-foreground placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-center tracking-widest font-mono text-lg"
+                  maxLength={11}
+                >
+                </input>
+              </div>
+
+              {joinErrorMsg && (
+                <div className="flex items-center gap-2 text-red-500 text-sm font-bold bg-red-50 dark:bg-red-900/20 p-3 rounded-lg">
+                  <AlertCircle className="w-4 h-4" />
+                  {joinErrorMsg}
+                </div>
+              )}
+
+              <button 
+                onClick={handleJoinRoom}
+                disabled={isJoining}
+                className="w-full py-4 bg-gray-900 text-white rounded-full font-bold text-lg hover:bg-gray-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {isJoining ? (
+                  <>
+                    <span className="material-symbols-outlined animate-spin text-xl">progress_activity</span>
+                    加入中...
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-5 h-5" />
+                    進入房間
                   </>
                 )}
               </button>

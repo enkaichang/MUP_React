@@ -166,7 +166,7 @@ export function ArticleInteractions({ articleId, initialLikesCount, initialComme
       </div>
 
       <div className="space-y-6">
-        <div className="flex justify-between items-end mb-8 border-b border-gray-100 pb-4">
+        <div className="flex justify-between items-end mb-8 border-b border-gray-100 dark:border-gray-800 pb-4">
             <h2 className="text-[10px] font-bold tracking-[0.4em] uppercase text-primary">參與討論</h2>
             <span className="text-muted-foreground text-[10px] font-bold uppercase tracking-widest">{comments.length} 則留言</span>
         </div>
@@ -220,7 +220,7 @@ export function ArticleInteractions({ articleId, initialLikesCount, initialComme
                   <p className="text-foreground/80 leading-relaxed font-medium mb-4">{comment.text}</p>
                 )}
 
-                <div className="flex items-center gap-4 border-t border-gray-100 pt-3">
+                <div className="flex items-center gap-4 border-t border-gray-100 dark:border-gray-800 pt-3">
                   <button onClick={() => handleLikeComment(comment.id)} className={`flex items-center gap-1.5 text-xs font-bold transition-colors ${comment.likes?.includes(currentUserId || '') ? 'text-primary' : 'text-muted-foreground hover:text-primary'}`}>
                     <Heart className="w-4 h-4" fill={comment.likes?.includes(currentUserId || '') ? "currentColor" : "none"} />
                     <span>{comment.likes?.length || 0}</span>

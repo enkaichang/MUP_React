@@ -56,8 +56,13 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     init();
 
     const roomChannel = supabase.channel(`room_${id}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, (payload) => {
-        setRoom((prev: any) => ({ ...prev, ...payload.new }));
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, async (payload) => {
+        const updated = await getRoom(id);
+        if (updated.room) {
+          setRoom(updated.room);
+        } else {
+          setRoom((prev: any) => ({ ...prev, ...payload.new }));
+        }
       })
       .subscribe();
 
@@ -407,7 +412,15 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             
             <div className="flex flex-col gap-4">
               <div className={`flex items-center gap-4 p-5 rounded-3xl transition-all border ${currentTurn === 'pro' ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/50' : 'bg-muted/30 border-gray-200 dark:border-gray-800'}`}>
-                <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-white font-display font-bold text-xl">正</div>
+                {room.pro_avatar_type === 'google' && room.pro_avatar_url ? (
+                  <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-14 h-14 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700" />
+                ) : room.pro_avatar_type === 'character' || room.pro_avatar_type === 'emoji' ? (
+                  <div className="w-14 h-14 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-display font-bold text-xl">{room.pro_avatar_value}</div>
+                ) : room.pro_avatar_url && room.pro_avatar_type === 'default' ? (
+                  <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-14 h-14 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700" />
+                ) : (
+                  <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center text-white font-display font-bold text-xl">{room.pro_username ? room.pro_username.charAt(0).toUpperCase() : '正'}</div>
+                )}
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-base text-foreground">{room.pro_username || '等待加入...'}</p>
                   <p className="text-xs font-medium text-muted-foreground mt-1">贊成</p>
@@ -428,7 +441,15 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               <div className="text-center text-[10px] font-bold text-muted-foreground uppercase tracking-[0.4em] py-2">VS</div>
               
               <div className={`flex items-center gap-4 p-5 rounded-3xl transition-all border ${currentTurn === 'con' ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/50' : 'bg-muted/30 border-gray-200 dark:border-gray-800'}`}>
-                <div className="w-14 h-14 rounded-full bg-gray-600 dark:bg-gray-700 flex items-center justify-center text-white font-display font-bold text-xl">反</div>
+                {room.con_avatar_type === 'google' && room.con_avatar_url ? (
+                  <img src={room.con_avatar_url} alt="Con Avatar" className="w-14 h-14 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700" />
+                ) : room.con_avatar_type === 'character' || room.con_avatar_type === 'emoji' ? (
+                  <div className="w-14 h-14 rounded-full bg-gray-100 dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 flex items-center justify-center text-gray-700 dark:text-gray-300 font-display font-bold text-xl">{room.con_avatar_value}</div>
+                ) : room.con_avatar_url && room.con_avatar_type === 'default' ? (
+                  <img src={room.con_avatar_url} alt="Con Avatar" className="w-14 h-14 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700" />
+                ) : (
+                  <div className="w-14 h-14 rounded-full bg-gray-600 dark:bg-gray-700 flex items-center justify-center text-white font-display font-bold text-xl">{room.con_username ? room.con_username.charAt(0).toUpperCase() : '反'}</div>
+                )}
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-base text-foreground">{room.con_username || '等待加入...'}</p>
                   <p className="text-xs font-medium text-muted-foreground mt-1">反對</p>
@@ -496,19 +517,28 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             </div>
             
             {/* Judge Button */}
-            {room.status === 'completed' && (
+            {(room.status === 'completed' || room.status === 'judged') && (
               <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800">
-                <button 
-                  onClick={handleJudge}
-                  disabled={isJudging}
-                  className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-full text-sm transition-all shadow-md disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {isJudging ? (
-                    <><div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> AI 裁判評分中...</>
-                  ) : (
-                    <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg> 呼叫 AI 裁判結算</>
-                  )}
-                </button>
+                {room.status === 'judged' ? (
+                  <button 
+                    onClick={() => setIsJudgeModalOpen(true)}
+                    className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-full text-sm transition-all shadow-md flex items-center justify-center gap-2"
+                  >
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg> 查看 AI 裁判結果
+                  </button>
+                ) : (
+                  <button 
+                    onClick={handleJudge}
+                    disabled={isJudging}
+                    className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-full text-sm transition-all shadow-md disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {isJudging ? (
+                      <><div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> AI 裁判評分中...</>
+                    ) : (
+                      <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg> 呼叫 AI 裁判結算</>
+                    )}
+                  </button>
+                )}
               </div>
             )}
           </div>

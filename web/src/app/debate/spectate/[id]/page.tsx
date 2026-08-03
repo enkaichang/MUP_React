@@ -48,8 +48,9 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
       .on('postgres_changes', { event: '*', schema: 'public', table: 'debate_messages', filter: `room_id=eq.${id}` }, (payload) => {
          setMessages(prev => [...prev, payload.new]);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, (payload) => {
-         const newRoom = payload.new as any;
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, async (payload) => {
+         const updated = await getRoom(id);
+         const newRoom = updated.room ? updated.room : payload.new as any;
          setRoom(newRoom);
          setCurrentTurn(newRoom.current_turn);
          setProVotes(newRoom.spectator_pro_votes || 0);
@@ -102,8 +103,18 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
         </div>
         <div className="flex items-center gap-2 md:gap-4 text-sm flex-shrink-0 min-w-0">
           <div className={`flex items-center gap-2 min-w-0 flex-shrink-0 p-1.5 rounded-full transition-colors ${currentTurn === 'pro' ? 'bg-blue-50 dark:bg-blue-900/20 pr-4' : ''}`}>
-            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">正</div>
-            <span className={`font-bold text-gray-900 dark:text-white text-sm md:text-base truncate max-w-[80px] sm:max-w-none ${currentTurn === 'pro' ? 'text-blue-700 dark:text-blue-400' : ''}`}>正方</span>
+            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
+               {room?.pro_avatar_type === 'google' && room?.pro_avatar_url ? (
+                 <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
+               ) : room?.pro_avatar_type === 'character' || room?.pro_avatar_type === 'emoji' ? (
+                 <span className="text-white text-xs">{room.pro_avatar_value}</span>
+               ) : room?.pro_avatar_url && room?.pro_avatar_type === 'default' ? (
+                 <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
+               ) : (
+                 <>{room?.pro_username ? room.pro_username.charAt(0).toUpperCase() : '正'}</>
+               )}
+            </div>
+            <span className={`font-bold text-gray-900 dark:text-white text-sm md:text-base truncate max-w-[80px] sm:max-w-none ${currentTurn === 'pro' ? 'text-blue-700 dark:text-blue-400' : ''}`}>{room?.pro_username || '正方'}</span>
             {currentTurn === 'pro' && (
               <svg className="w-4 h-4 text-blue-600 dark:text-blue-400 animate-pulse hidden sm:block" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
             )}
@@ -111,8 +122,18 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase tracking-widest hidden sm:inline px-2">VS</span>
           <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase sm:hidden px-1">vs</span>
           <div className={`flex items-center gap-2 min-w-0 flex-shrink-0 p-1.5 rounded-full transition-colors ${currentTurn === 'con' ? 'bg-gray-100 dark:bg-zinc-800 pr-4' : ''}`}>
-            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-gray-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">反</div>
-            <span className="font-bold text-gray-900 dark:text-white text-sm md:text-base truncate max-w-[80px] sm:max-w-none">反方</span>
+            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-gray-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
+               {room?.con_avatar_type === 'google' && room?.con_avatar_url ? (
+                 <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
+               ) : room?.con_avatar_type === 'character' || room?.con_avatar_type === 'emoji' ? (
+                 <span className="text-white text-xs">{room.con_avatar_value}</span>
+               ) : room?.con_avatar_url && room?.con_avatar_type === 'default' ? (
+                 <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
+               ) : (
+                 <>{room?.con_username ? room.con_username.charAt(0).toUpperCase() : '反'}</>
+               )}
+            </div>
+            <span className="font-bold text-gray-900 dark:text-white text-sm md:text-base truncate max-w-[80px] sm:max-w-none">{room?.con_username || '反方'}</span>
             {currentTurn === 'con' && (
               <svg className="w-4 h-4 text-gray-600 dark:text-gray-400 animate-pulse hidden sm:block" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
             )}

@@ -17,6 +17,9 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "數學無法黨",
   description: "數學無法黨官方網站",
+  verification: {
+    google: "Ed_GP6_7_d_pZKbaqEWbZ1DqeHDPP_OuWug9-FEiu9Y",
+  },
 };
 
 export default function RootLayout({

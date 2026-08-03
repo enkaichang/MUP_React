@@ -55,7 +55,7 @@ export default async function ArticleDetailPage({
       {/* Global Vignette Background */}
 
       <Link href="/forum" className="group inline-flex items-center gap-3 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-foreground mb-12 transition-colors">
-        <div className="p-2.5 rounded-full border border-gray-200 group-hover:bg-primary group-hover:text-white group-hover:border-transparent transition-all duration-300">
+        <div className="p-2.5 rounded-full border border-gray-200 dark:border-gray-800 group-hover:bg-primary group-hover:text-white group-hover:border-transparent transition-all duration-300">
           <ChevronLeft className="w-4 h-4" />
         </div>
         返回論壇
@@ -75,7 +75,7 @@ export default async function ArticleDetailPage({
             {article.title}
           </h1>
           
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-gray-100 pb-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-gray-100 dark:border-gray-800 pb-8">
             <div className="flex flex-wrap items-center gap-3">
               {article.hashtags && article.hashtags.length > 0 ? (
                 article.hashtags.map((tag) => (
@@ -129,7 +129,7 @@ export default async function ArticleDetailPage({
             prose-blockquote:border-l-4 prose-blockquote:border-primary prose-blockquote:bg-primary/5 prose-blockquote:py-4 prose-blockquote:px-6 prose-blockquote:rounded-r-2xl prose-blockquote:font-medium prose-blockquote:not-italic prose-blockquote:text-foreground/90
             prose-ul:list-disc prose-ol:list-decimal prose-li:marker:text-primary/70
             prose-img:!w-full prose-img:!max-w-full prose-img:!h-auto prose-img:!rounded-[2.5rem] prose-img:!shadow-2xl prose-img:!border-none prose-img:!outline-none prose-img:!my-12 prose-img:!object-cover
-            prose-hr:border-gray-100
+            prose-hr:border-gray-100 dark:prose-hr:border-gray-800
             prose-table:w-full prose-table:border-collapse prose-table:text-sm
             prose-thead:bg-primary/10 prose-thead:text-primary
             prose-th:border prose-th:border-gray-200 prose-th:px-4 prose-th:py-2.5 prose-th:font-bold prose-th:text-left prose-th:text-foreground

@@ -155,6 +155,7 @@ export async function joinRoom(roomId: string, stance: 'pro' | 'con') {
 // Join Room by Invite Code
 export async function getRoomByInviteCode(code: string) {
   const supabase = await createClient();
+  const normalizedCode = code.trim().toUpperCase();
   
   // Since invite_code is a hash of the room ID and not stored in the DB,
   // we have to fetch waiting/active rooms and find the match.
@@ -167,7 +168,7 @@ export async function getRoomByInviteCode(code: string) {
 
   for (const room of rooms) {
     const roomCode = await roomIdToInviteCode(room.id);
-    if (roomCode === code) {
+    if (roomCode === normalizedCode) {
       room.invite_code = roomCode; // attach it for client use
       return { success: true, room };
     }
@@ -195,11 +196,60 @@ export async function getRoom(roomId: string) {
   // Fetch usernames manually to avoid join issues if foreign keys are not configured exactly as expected
   if (room.pro_user_id) {
     const { data: proUser } = await supabase.from('users').select('username').eq('user_id', room.pro_user_id).single();
-    if (proUser) room.pro_username = proUser.username;
+    if (proUser) {
+      room.pro_username = proUser.username;
+    }
   }
   if (room.con_user_id) {
     const { data: conUser } = await supabase.from('users').select('username').eq('user_id', room.con_user_id).single();
-    if (conUser) room.con_username = conUser.username;
+    if (conUser) {
+      room.con_username = conUser.username;
+    }
+  }
+
+  try {
+    const { getUserAvatarMetadata } = await import('@/app/actions/user');
+    
+    if (room.pro_user_id) {
+      const meta = await getUserAvatarMetadata(room.pro_user_id);
+      if (meta) {
+         room.pro_avatar_url = meta.avatar_url;
+         room.pro_avatar_type = meta.avatar_type;
+         room.pro_avatar_value = meta.avatar_value;
+      }
+    }
+    
+    if (room.con_user_id) {
+      const meta = await getUserAvatarMetadata(room.con_user_id);
+      if (meta) {
+         room.con_avatar_url = meta.avatar_url;
+         room.con_avatar_type = meta.avatar_type;
+         room.con_avatar_value = meta.avatar_value;
+      }
+    }
+  } catch (e) {
+    console.error("Error fetching avatars in getRoom:", e);
+  }
+
+  // Fetch judgment if it exists
+  if (room.status === 'judged' || room.status === 'completed') {
+    const { data: judgment } = await supabase
+      .from('debate_judgments')
+      .select('*')
+      .eq('room_id', roomId)
+      .single();
+      
+    if (judgment && !room.judge_result) {
+      let scoresObj = judgment.ai_scores;
+      if (typeof scoresObj === 'string') {
+        try { scoresObj = JSON.parse(scoresObj); } catch(e){}
+      }
+      room.judge_result = {
+        winner: judgment.winner,
+        reasoning: judgment.ai_reasoning,
+        scores: scoresObj
+      };
+    }
   }
 
   return { room, error: null };
@@ -704,9 +754,34 @@ export async function judgeDebate(roomId: string) {
         
         const winner = resultObj.winner;
         
+        const spectatorPro = room.spectator_pro_votes || 0;
+        const spectatorCon = room.spectator_con_votes || 0;
+        let spectatorWinner = "tie";
+        if (spectatorPro > spectatorCon) spectatorWinner = "pro";
+        else if (spectatorCon > spectatorPro) spectatorWinner = "con";
+
+        const { error: insertError } = await supabase
+            .from('debate_judgments')
+            .upsert({
+                room_id: roomId,
+                winner: winner,
+                ai_reasoning: resultObj.reasoning,
+                ai_scores: resultObj.scores,
+                spectator_winner: spectatorWinner,
+                spectator_pro_votes: spectatorPro,
+                spectator_con_votes: spectatorCon,
+                judged_at: new Date().toISOString()
+            }, { onConflict: 'room_id' });
+
+        if (insertError) {
+            console.error("Error inserting into debate_judgments:", insertError);
+            // Optionally, we could return here, but let's continue to update the room
+        }
+        
         const updates = {
             winner: winner,
-            status: 'judged'
+            status: 'judged',
+            judge_result: resultObj
         };
 
         const { error: updateError } = await supabase

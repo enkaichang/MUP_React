@@ -96,7 +96,7 @@ export function NotificationDropdown() {
             {unreadCount > 0 && (
               <button 
                 onClick={handleMarkAllAsRead}
-                className="text-xs text-blue-600 hover:text-blue-800"
+                className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300"
               >
                 全部標為已讀
               </button>
@@ -104,11 +104,11 @@ export function NotificationDropdown() {
           </div>
           <div className="max-h-96 overflow-y-auto">
             {notifications.length === 0 ? (
-              <div className="px-4 py-6 text-center text-sm text-gray-500">
+              <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
                 沒有新通知
               </div>
             ) : (
-              <ul className="divide-y divide-gray-100">
+              <ul className="divide-y divide-gray-100 dark:divide-gray-800">
                 {notifications.map((notif) => (
                   <li 
                     key={notif.id} 
@@ -125,14 +125,14 @@ export function NotificationDropdown() {
                               {notif.body}
                             </p>
                           )}
-                          <p className="text-[10px] text-gray-400 mt-2">
+                          <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-2">
                             {formatDistanceToNow(new Date(notif.created_at), { addSuffix: true, locale: zhTW })}
                           </p>
                         </div>
                         {!notif.read && (
                           <button
                             onClick={(e) => handleMarkAsRead(notif.id, e)}
-                            className="p-1 text-blue-600 hover:bg-blue-100 rounded-full transition-colors"
+                            className="p-1 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded-full transition-colors"
                             title="標為已讀"
                           >
                             <Check className="w-4 h-4" />
