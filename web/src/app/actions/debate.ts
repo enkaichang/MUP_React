@@ -676,8 +676,23 @@ export async function judgeDebate(roomId: string) {
         
     if (roomError || !room) return { error: '找不到該房間' };
     
-    if (room.judge_result) {
-        return { success: true, result: room.judge_result, winner: room.winner };
+    const { data: existingJudgment } = await supabase
+        .from('debate_judgments')
+        .select('*')
+        .eq('room_id', roomId)
+        .maybeSingle();
+
+    if (existingJudgment) {
+        let scoresObj = existingJudgment.ai_scores;
+        if (typeof scoresObj === 'string') {
+            try { scoresObj = JSON.parse(scoresObj); } catch(e){}
+        }
+        const resultObj = {
+            winner: existingJudgment.winner,
+            reasoning: existingJudgment.ai_reasoning,
+            scores: scoresObj
+        };
+        return { success: true, result: resultObj, winner: existingJudgment.winner };
     }
     
     if (room.status !== 'completed' && room.status !== 'judged') {
@@ -700,36 +715,62 @@ export async function judgeDebate(roomId: string) {
     }
 
     try {
-        const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-            method: 'POST',
-            headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                model: "openai/gpt-oss-120b",
-                messages: [
-                    { role: "system", content: JUDGE_SYSTEM_PROMPT },
-                    { role: "user", content: prompt }
-                ],
-                temperature: 0.3,
-                max_tokens: 2000
-            })
-        });
+        const candidateModels = [
+            "openai/gpt-oss-120b",
+            "nvidia/nemotron-3-super-120b-a12b",
+            "google/gemma-4-31b-it"
+        ];
 
-        if (!response.ok) {
-            const errorText = await response.text();
-            console.error("Nvidia API Error:", errorText);
-            return { error: `Nvidia API 錯誤: ${response.status} ${response.statusText}` };
-        }
+        let content: string | null = null;
+        let lastErrorMsg = '';
 
-        const data = await response.json();
-        let content = data?.choices?.[0]?.message?.content;
-        
-        if (!content || typeof content !== 'string') {
-            console.error("Invalid AI response data:", data);
-            return { error: 'AI 回應格式錯誤或為空' };
+        for (const model of candidateModels) {
+        try {
+            console.log(`[Judge AI] Requesting evaluation from model: ${model}...`);
+            const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    model,
+                    messages: [
+                        { role: "system", content: JUDGE_SYSTEM_PROMPT },
+                        { role: "user", content: prompt }
+                    ],
+                    temperature: 0.3,
+                    max_tokens: 2000
+                }),
+                signal: AbortSignal.timeout(20000)
+            });
+
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error(`[Judge AI] Model ${model} returned error: ${response.status} ${response.statusText} - ${errorText}`);
+                lastErrorMsg = `Nvidia API (${model}) 錯誤: ${response.status}`;
+                continue;
+            }
+
+            const data = await response.json();
+            const resContent = data?.choices?.[0]?.message?.content;
+            if (resContent && typeof resContent === 'string' && resContent.trim().length > 0) {
+                content = resContent;
+                console.log(`[Judge AI] Successfully received response from model: ${model}`);
+                break;
+            } else {
+                console.error(`[Judge AI] Model ${model} returned invalid/empty response:`, data);
+                lastErrorMsg = `Nvidia API (${model}) 回傳內容為空`;
+            }
+        } catch (err: any) {
+            console.error(`[Judge AI] Model ${model} failed with exception:`, err);
+            lastErrorMsg = `Nvidia API (${model}) 呼叫超時或失敗`;
         }
+    }
+
+    if (!content) {
+        return { error: `AI 評分服務暫時無法回應（備援模型皆嘗試失敗）: ${lastErrorMsg}` };
+    }
         
         let resultObj;
         try {
@@ -784,8 +825,7 @@ export async function judgeDebate(roomId: string) {
         
         const updates = {
             winner: winner,
-            status: 'judged',
-            judge_result: resultObj
+            status: 'judged'
         };
 
         const { error: updateError } = await supabase
