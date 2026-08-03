@@ -653,7 +653,7 @@ export async function judgeDebate(roomId: string) {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                model: "nvidia/llama-3.3-nemotron-super-49b-v1.5",
+                model: "openai/gpt-oss-120b",
                 messages: [
                     { role: "system", content: JUDGE_SYSTEM_PROMPT },
                     { role: "user", content: prompt }
@@ -670,7 +670,12 @@ export async function judgeDebate(roomId: string) {
         }
 
         const data = await response.json();
-        let content = data.choices[0].message.content;
+        let content = data?.choices?.[0]?.message?.content;
+        
+        if (!content || typeof content !== 'string') {
+            console.error("Invalid AI response data:", data);
+            return { error: 'AI 回應格式錯誤或為空' };
+        }
         
         let resultObj;
         try {

@@ -19,7 +19,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
-  
+  const [isSending, setIsSending] = useState(false);
+  const [isEndingTurn, setIsEndingTurn] = useState(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState(false);
   const isSoundEnabledRef = useRef(false);
 
@@ -135,7 +136,10 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       return;
     }
     
+    setIsSending(true);
     const res = await sendMessage(id, messageInput, myRole);
+    setIsSending(false);
+    
     if (res.error) alert(res.error);
     else setMessageInput('');
   };
@@ -145,7 +149,11 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       alert("現在不是你的回合");
       return;
     }
+    
+    setIsEndingTurn(true);
     const res = await endTurn(id, myRole, room.phase);
+    setIsEndingTurn(false);
+    
     if (res.error) alert(res.error);
   };
 
@@ -320,7 +328,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-10 min-h-0 pb-[120px] md:pb-[100px]">
         {/* Chat Area */}
-        <div className="lg:col-span-8 flex flex-col min-h-[600px] bg-background dark:bg-[#111111] rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm relative overflow-hidden transition-all duration-500 hover:shadow-xl">
+        <div className="lg:col-span-8 flex flex-col h-[600px] md:h-[700px] lg:h-[800px] bg-background dark:bg-[#111111] rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden transition-all duration-500 hover:shadow-xl">
           <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-6 md:p-8 space-y-6 custom-scrollbar">
             {messages.map(msg => (
               <div key={msg.id} className={`flex flex-col ${msg.role === 'system' ? 'items-center' : msg.role === 'pro' ? 'items-end' : 'items-start'}`}>
@@ -345,30 +353,37 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           </div>
           
           {/* Input Area */}
-          <div className="absolute bottom-0 left-0 right-0 bg-background/80 dark:bg-[#111111]/80 backdrop-blur-md border-t border-gray-200 dark:border-gray-800 p-5 md:p-8 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)]">
+          <div className="bg-background dark:bg-[#111111] border-t border-gray-200 dark:border-gray-800 p-5 md:p-8 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)] shrink-0 z-10 relative">
             <div className="flex gap-4 items-end">
               <textarea 
                 value={messageInput}
                 onChange={e => setMessageInput(e.target.value)}
                 placeholder="輸入你的辯論發言..."
-                className="flex-1 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-6 py-4 text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[60px] max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                className="flex-1 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-6 py-4 text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[60px] max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-50"
                 rows={1}
-                disabled={myRole === 'spectator' || currentTurn !== myRole}
+                disabled={myRole === 'spectator' || currentTurn !== myRole || isSending}
               />
               <button 
                 onClick={handleSendMessage}
-                disabled={myRole === 'spectator' || currentTurn !== myRole}
+                disabled={myRole === 'spectator' || currentTurn !== myRole || isSending}
                 className="bg-primary hover:bg-primary/90 text-white w-16 h-16 rounded-full flex items-center justify-center flex-shrink-0 transition-transform shadow-lg shadow-primary/20 active:scale-95 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
               >
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                {isSending ? (
+                  <div className="w-6 h-6 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+                ) : (
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                )}
               </button>
               <button 
                 onClick={handleEndTurn}
-                disabled={myRole === 'spectator' || currentTurn !== myRole || room?.phase !== 'cross_exam'}
+                disabled={myRole === 'spectator' || currentTurn !== myRole || room?.phase !== 'cross_exam' || isEndingTurn}
                 className="bg-background hover:bg-muted text-foreground font-bold px-6 h-16 rounded-full flex items-center justify-center gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 hidden md:flex disabled:opacity-50"
               >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg>
-                結束回合
+                {isEndingTurn ? (
+                  <><div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div> 處理中...</>
+                ) : (
+                  <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg> 結束回合</>
+                )}
               </button>
             </div>
             <div className="flex justify-between items-center px-2 mt-3 text-xs font-bold text-muted-foreground">
