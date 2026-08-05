@@ -221,7 +221,7 @@ export default function DashboardPage() {
       {isMobileSidebarOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsMobileSidebarOpen(false)}></div>
-          <aside className="relative w-64 h-full bg-background dark:bg-[#111111] shadow-2xl flex flex-col py-6 px-4">
+          <aside className="relative w-64 h-full h-[100dvh] bg-white/75 dark:bg-[#111111]/75 backdrop-blur-xl border-r border-gray-200/50 dark:border-gray-800/50 shadow-2xl flex flex-col py-6 px-4">
             <button onClick={() => setIsMobileSidebarOpen(false)} className="absolute top-4 right-4 text-muted-foreground">
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
             </button>

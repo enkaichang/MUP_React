@@ -47,7 +47,7 @@ export function MobileMenu({ user }: { user: SupabaseUser | null }) {
             className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity"
             onClick={() => setIsOpen(false)}
           />
-          <aside className="absolute right-0 top-0 bottom-0 w-72 bg-background dark:bg-[#0a0a0a] border-l border-gray-200 dark:border-gray-800 shadow-2xl flex flex-col py-6 animate-in slide-in-from-right duration-300">
+          <aside className="absolute right-0 top-0 bottom-0 h-screen h-[100dvh] w-72 bg-white/75 dark:bg-[#0a0a0a]/75 backdrop-blur-xl border-l border-gray-200/50 dark:border-gray-800/50 shadow-2xl flex flex-col py-6 animate-in slide-in-from-right duration-300">
             <div className="flex items-center justify-between px-6 mb-8">
               <Link href="/" onClick={() => setIsOpen(false)} className="flex items-center gap-3 group">
                 <Image src="/logo.png" alt="Logo" width={36} height={36} className="object-contain" />
