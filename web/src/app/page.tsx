@@ -20,8 +20,8 @@ export default function Home() {
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--color-primary)_0%,_transparent_60%)] opacity-10 dark:opacity-20"></div>
         </div>
 
-        <div className="relative z-10 w-full px-6 flex flex-col items-center">
-          <h1 className="font-bold text-foreground text-center text-5xl md:text-7xl lg:text-[7vw] leading-[1.1] tracking-tighter w-full max-w-6xl font-display">
+        <div className="relative z-10 w-full px-6 flex flex-col items-center pb-24 md:pb-0">
+          <h1 className="font-bold text-foreground text-center text-4xl sm:text-5xl md:text-7xl lg:text-[7vw] leading-[1.1] tracking-tighter w-full max-w-6xl font-display">
             以最簡潔的語言<br />描繪最<span className="text-primary italic pr-2">複雜</span>的世界
           </h1>
         </div>
@@ -41,8 +41,8 @@ export default function Home() {
           </p>
         </div>
 
-        <div className="absolute bottom-12 right-6 md:right-12 text-right">
-          <span className="text-foreground font-medium text-sm tracking-wider uppercase border-b-2 border-transparent hover:border-primary transition-colors cursor-default pb-1">
+        <div className="absolute bottom-8 md:bottom-12 right-6 md:right-12 text-right">
+          <span className="text-foreground font-medium text-[10px] md:text-sm tracking-wider uppercase border-b-2 border-transparent hover:border-primary transition-colors cursor-default pb-1">
             EST. 2025 / TAIPEI, ROC
           </span>
         </div>
@@ -63,8 +63,8 @@ export default function Home() {
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
           {/* Vision Card 1 */}
-          <div className="md:col-span-7 bg-background dark:bg-[#111111] shadow-md hover:shadow-2xl hover:-translate-y-2 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-10 min-h-[440px] flex flex-col justify-between relative overflow-hidden group transition-all duration-500">
-            <div className="absolute top-10 right-10 bg-background text-[10px] font-bold px-4 py-2 rounded-full uppercase tracking-widest text-primary border border-gray-200 dark:border-gray-700">
+          <div className="md:col-span-7 bg-background dark:bg-[#111111] shadow-md hover:shadow-2xl hover:-translate-y-2 border border-gray-200 dark:border-gray-800 rounded-[2rem] md:rounded-[2.5rem] p-8 md:p-10 min-h-[350px] md:min-h-[440px] flex flex-col justify-between relative overflow-hidden group transition-all duration-500">
+            <div className="absolute top-6 right-6 md:top-10 md:right-10 bg-background text-[10px] font-bold px-4 py-2 rounded-full uppercase tracking-widest text-primary border border-gray-200 dark:border-gray-700">
               01
             </div>
             
@@ -80,7 +80,7 @@ export default function Home() {
 
           <div className="md:col-span-5 grid grid-rows-2 gap-6">
             {/* Vision Card 2 */}
-            <div className="bg-background dark:bg-[#111111] shadow-md hover:shadow-2xl hover:-translate-y-2 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-8 flex flex-col justify-between relative overflow-hidden group transition-all duration-500">
+            <div className="bg-background dark:bg-[#111111] shadow-md hover:shadow-2xl hover:-translate-y-2 border border-gray-200 dark:border-gray-800 rounded-[2rem] md:rounded-[2.5rem] p-6 md:p-8 flex flex-col justify-between relative overflow-hidden group transition-all duration-500">
                <div className="absolute top-6 right-6 bg-background text-[10px] font-bold px-4 py-2 rounded-full uppercase tracking-widest text-primary border border-gray-200 dark:border-gray-700">
                  02
                </div>
@@ -94,7 +94,7 @@ export default function Home() {
                </div>
             </div>
             {/* Vision Card 3 */}
-            <div className="bg-primary text-white rounded-[2.5rem] p-8 flex flex-col justify-between relative overflow-hidden group shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500">
+            <div className="bg-primary text-white rounded-[2rem] md:rounded-[2.5rem] p-6 md:p-8 flex flex-col justify-between relative overflow-hidden group shadow-lg hover:shadow-2xl hover:-translate-y-2 transition-all duration-500">
                <div className="absolute top-6 right-6 bg-white/20 text-[10px] font-bold px-4 py-2 rounded-full uppercase tracking-widest border border-white/30">
                  03
                </div>

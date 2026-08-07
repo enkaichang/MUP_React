@@ -14,11 +14,11 @@ export default async function Navbar() {
       <div className="flex items-center gap-10">
         <Link href="/" className="flex items-center gap-3 group flex-shrink-0">
           <Image src="/logo.png" alt="數學無法黨 Logo" width={40} height={40} className="object-contain transition-transform group-hover:scale-105" />
-          <div className="hidden sm:flex flex-col">
-            <span className="font-bold text-lg text-foreground group-hover:text-primary transition-colors leading-tight font-display">
+          <div className="flex flex-col">
+            <span className="font-bold text-base sm:text-lg text-foreground group-hover:text-primary transition-colors leading-tight font-display">
               數學無法黨
             </span>
-            <span className="text-[8px] text-muted-foreground tracking-[0.15em] font-medium mt-[1px] uppercase">
+            <span className="text-[7px] sm:text-[8px] text-muted-foreground tracking-[0.12em] sm:tracking-[0.15em] font-medium mt-[1px] uppercase">
               Mathematic Unstoppable Party
             </span>
           </div>

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { formatDistanceToNow } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import { MessageSquare, ThumbsUp, Eye, Pin } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { ArticleWithScore } from '@/types/supabase';
 
 interface ArticleCardProps {
@@ -31,8 +32,13 @@ export function ArticleCard({ article }: ArticleCardProps) {
   const snippet = plainText.substring(0, 150) + (plainText.length > 150 ? '...' : '');
 
   return (
-    <Link href={`/forum/${article.id}`} className="block">
-      <div className="bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-lg p-5 shadow-sm hover:shadow-md transition-shadow duration-200">
+    <Link href={`/forum/${article.id}`} className="block outline-none">
+      <motion.div 
+        whileHover={{ y: -4, scale: 1.01 }}
+        whileTap={{ scale: 0.98 }}
+        transition={{ type: "spring", stiffness: 400, damping: 25 }}
+        className="bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-lg p-5 shadow-sm hover:shadow-lg"
+      >
         
         <div className="flex justify-between items-start mb-2">
           <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
@@ -72,7 +78,7 @@ export function ArticleCard({ article }: ArticleCardProps) {
           </div>
           
         </div>
-      </div>
+      </motion.div>
     </Link>
   );
 }

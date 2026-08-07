@@ -21,6 +21,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [messageInput, setMessageInput] = useState('');
   const [timeLeft, setTimeLeft] = useState(0); // seconds
   const [myRole, setMyRole] = useState<'pro' | 'con' | 'spectator'>('spectator');
+  const [draftLoaded, setDraftLoaded] = useState(false);
   
   const [isVoted, setIsVoted] = useState(false);
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
@@ -128,19 +129,50 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     }
   }, [messages]);
 
+  // Load draft from localStorage
+  useEffect(() => {
+    if (!id || myRole === 'spectator') return;
+    const draft = localStorage.getItem(`debate_draft_${id}_${myRole}`);
+    if (draft) setMessageInput(draft);
+    setDraftLoaded(true);
+  }, [id, myRole]);
+
+  // Save draft to localStorage
+  useEffect(() => {
+    if (!draftLoaded || !id || myRole === 'spectator') return;
+    const key = `debate_draft_${id}_${myRole}`;
+    if (messageInput.trim() === '') {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, messageInput);
+    }
+  }, [messageInput, draftLoaded, id, myRole]);
+
   useEffect(() => {
     if (room?.turn_end_at && room.status === 'active') {
+      let refreshing = false;
       const interval = setInterval(() => {
         const end = new Date(room.turn_end_at).getTime();
         const now = Date.now();
         const remaining = Math.max(0, Math.floor((end - now) / 1000));
         setTimeLeft(remaining);
-      }, 1000);
+        
+        // Auto-refresh room state if timer hits 0 to avoid delay
+        if (remaining === 0 && !refreshing) {
+          refreshing = true;
+          getRoom(id).then(res => {
+            if (res.room && res.room.status !== 'active') {
+              setRoom(res.room);
+            }
+            refreshing = false;
+          });
+        }
+      }, 200);
       return () => clearInterval(interval);
     } else {
       setTimeLeft(0);
     }
-  }, [room?.turn_end_at, room?.status]);
+  }, [room?.turn_end_at, room?.status, id]);
 
   const handleSendMessage = async () => {
     if (messageInput.trim().length < 10) {
@@ -158,7 +190,10 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     setIsSending(false);
     
     if (res.error) alert(res.error);
-    else setMessageInput('');
+    else {
+      setMessageInput('');
+      localStorage.removeItem(`debate_draft_${id}_${myRole}`);
+    }
   };
 
   const handleEndTurn = async () => {
@@ -195,11 +230,11 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
 
     judgeProgressIntervalRef.current = setInterval(() => {
       setJudgeProgress((prev) => {
-        if (prev >= 92) return prev;
-        const step = Math.random() * 8 + 3;
-        return Math.min(92, Math.round(prev + step));
+        if (prev >= 95) return prev;
+        const step = Math.random() * 2 + 1;
+        return Math.min(95, prev + step);
       });
-    }, 400);
+    }, 100);
 
     const res = await judgeDebate(id);
 
@@ -300,7 +335,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const conVotes = room.spectator_con_votes || 0;
 
   return (
-    <div className="flex-grow w-full max-w-[100rem] mx-auto px-6 md:px-12 py-16 md:py-20 min-h-screen font-sans flex flex-col">
+    <div className="flex-grow w-full max-w-[100rem] mx-auto px-4 sm:px-6 md:px-12 py-6 md:py-10 h-[calc(100dvh-73px)] md:h-auto md:min-h-screen font-sans flex flex-col overflow-hidden md:overflow-visible">
       {/* Header */}
       <div className="mb-6 flex-shrink-0">
         <div className="flex items-center justify-between mb-6">
@@ -336,7 +371,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           </div>
         </div>
 
-        <div className="bg-background dark:bg-[#111111] p-8 md:p-10 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm transition-all duration-500 hover:shadow-xl">
+        <div className="bg-background dark:bg-[#111111] p-6 md:p-10 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm transition-all duration-500 hover:shadow-xl hidden md:block">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
             <div className="min-w-0">
               <div className="flex items-center gap-3 mb-2">
@@ -378,10 +413,10 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 md:gap-10 min-h-0 pb-[120px] md:pb-[100px]">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-10 min-h-0 md:pb-[100px] overflow-hidden md:overflow-visible flex-col md:grid">
         {/* Chat Area */}
-        <div className="lg:col-span-8 flex flex-col h-[600px] md:h-[700px] lg:h-[800px] bg-background dark:bg-[#111111] rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden transition-all duration-500 hover:shadow-xl">
-          <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-6 md:p-8 space-y-6 custom-scrollbar">
+        <div className="lg:col-span-8 flex flex-col flex-1 min-h-[50vh] md:h-[700px] lg:h-[800px] bg-background dark:bg-[#111111] rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden transition-all duration-500 hover:shadow-xl relative">
+          <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 custom-scrollbar pb-[140px] md:pb-8">
             {messages.map(msg => (
               <div key={msg.id} className={`flex flex-col ${msg.role === 'system' ? 'items-center' : msg.role === 'pro' ? 'items-end' : 'items-start'}`}>
                 {msg.role === 'system' ? (
@@ -405,36 +440,36 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           </div>
           
           {/* Input Area */}
-          <div className="bg-background dark:bg-[#111111] border-t border-gray-200 dark:border-gray-800 p-5 md:p-8 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)] shrink-0 z-10 relative">
-            <div className="flex gap-4 items-end">
+          <div className="bg-background dark:bg-[#111111] border-t border-gray-200 dark:border-gray-800 p-4 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-8 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)] shrink-0 z-[100] fixed bottom-0 left-0 right-0 w-full md:absolute md:bottom-0">
+            <div className="flex gap-2 md:gap-4 items-end max-w-[100rem] mx-auto px-2 md:px-0">
               <textarea 
                 value={messageInput}
                 onChange={e => setMessageInput(e.target.value)}
                 placeholder="輸入你的辯論發言..."
-                className="flex-1 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-6 py-4 text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[60px] max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-50"
+                className="flex-1 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-4 py-3 md:px-6 md:py-4 text-sm md:text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[50px] md:min-h-[60px] max-h-[120px] md:max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-50"
                 rows={1}
                 disabled={myRole === 'spectator' || currentTurn !== myRole || isSending}
               />
               <button 
                 onClick={handleSendMessage}
                 disabled={myRole === 'spectator' || currentTurn !== myRole || isSending}
-                className="bg-primary hover:bg-primary/90 text-white w-16 h-16 rounded-full flex items-center justify-center flex-shrink-0 transition-transform shadow-lg shadow-primary/20 active:scale-95 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
+                className="bg-primary hover:bg-primary/90 text-white w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center flex-shrink-0 transition-transform shadow-lg shadow-primary/20 active:scale-95 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
               >
                 {isSending ? (
-                  <div className="w-6 h-6 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+                  <div className="w-5 h-5 md:w-6 md:h-6 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
                 ) : (
-                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                  <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
                 )}
               </button>
               <button 
                 onClick={handleEndTurn}
                 disabled={myRole === 'spectator' || currentTurn !== myRole || room?.phase !== 'cross_exam' || isEndingTurn}
-                className="bg-background hover:bg-muted text-foreground font-bold px-6 h-16 rounded-full flex items-center justify-center gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 hidden md:flex disabled:opacity-50"
+                className="bg-background hover:bg-muted text-foreground font-bold px-4 md:px-6 h-14 md:h-16 rounded-full flex items-center justify-center gap-1 md:gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 disabled:opacity-50"
               >
                 {isEndingTurn ? (
-                  <><div className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div> 處理中...</>
+                  <><div className="w-4 h-4 md:w-5 md:h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div> <span className="hidden md:inline">處理中...</span></>
                 ) : (
-                  <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg> 結束回合</>
+                  <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg> <span className="hidden md:inline">結束回合</span></>
                 )}
               </button>
             </div>
@@ -449,10 +484,10 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         </div>
 
         {/* Sidebar Info */}
-        <div className="lg:col-span-4 flex flex-col gap-8 min-h-0 overflow-y-auto custom-scrollbar">
+        <div className="lg:col-span-4 flex flex-col gap-6 md:gap-8 min-h-0 overflow-y-auto custom-scrollbar pb-[140px] md:pb-0 hidden md:flex">
           {/* Players Info */}
-          <div className="bg-background dark:bg-[#111111] p-8 md:p-10 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm transition-all duration-500 hover:shadow-xl">
-            <h3 className="text-2xl font-bold tracking-tighter text-foreground font-display mb-8 flex items-center gap-3">
+          <div className="bg-background dark:bg-[#111111] p-6 md:p-10 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm transition-all duration-500 hover:shadow-xl">
+            <h3 className="text-2xl font-bold tracking-tighter text-foreground font-display mb-6 md:mb-8 flex items-center gap-3">
               <svg className="w-6 h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
               辯論者
             </h3>
@@ -527,8 +562,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           </div>
 
           {/* Spectators & Voting */}
-          <div className="bg-background dark:bg-[#111111] p-8 md:p-10 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm flex-1 transition-all duration-500 hover:shadow-xl">
-            <h3 className="text-2xl font-bold tracking-tighter text-foreground font-display mb-8 flex items-center gap-3">
+          <div className="bg-background dark:bg-[#111111] p-6 md:p-10 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm flex-1 transition-all duration-500 hover:shadow-xl">
+            <h3 className="text-2xl font-bold tracking-tighter text-foreground font-display mb-6 md:mb-8 flex items-center gap-3">
               <svg className="w-6 h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
               觀眾風向
             </h3>
@@ -572,16 +607,16 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                       <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
                       <span className="text-sm font-bold text-foreground">AI 裁判評分中...</span>
                     </div>
-                    <span className="text-sm font-mono font-bold text-primary">{judgeProgress}%</span>
+                    <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
                   </div>
                   <div className="w-full h-3 bg-muted rounded-full overflow-hidden mb-3">
                     <div 
-                      className="h-full bg-primary rounded-full transition-all duration-300 ease-out" 
+                      className="h-full bg-primary rounded-full transition-all duration-150 ease-linear" 
                       style={{ width: `${judgeProgress}%` }}
                     ></div>
                   </div>
                   <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
-                    <span>
+                    <span className="animate-in fade-in zoom-in slide-in-from-bottom-2 duration-300">
                       {judgeProgress < 30 && "正在整理雙方申論、質詢與結論紀錄..."}
                       {judgeProgress >= 30 && judgeProgress < 70 && "AI 裁判正進行多面向嚴謹評比..."}
                       {judgeProgress >= 70 && judgeProgress < 95 && "計算最終得分與撰寫評審講評中..."}
@@ -634,7 +669,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                     </div>
                   </div>
                   
-                  <div className="mb-8">
+                  <div className="mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500 delay-150 fill-mode-both">
                     <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em] mb-4 flex items-center gap-2">
                       <svg className="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                       AI 評審講評
@@ -645,7 +680,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   </div>
 
                   {room.judge_result.scores && (
-                      <div className="mb-8">
+                      <div className="mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500 delay-300 fill-mode-both">
                          <ScoreRadarChart
                            scores={room.judge_result.scores}
                            proName={room.pro_username ? `正方 (${room.pro_username})` : '正方'}

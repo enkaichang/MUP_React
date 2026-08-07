@@ -7,6 +7,7 @@ import { Notification } from '@/types/supabase';
 import { createClient } from '@/utils/supabase/client';
 import { formatDistanceToNow } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
+import { motion, AnimatePresence } from 'framer-motion';
 
 export function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
@@ -89,64 +90,72 @@ export function NotificationDropdown() {
         )}
       </button>
 
-      {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-lg shadow-xl z-50">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-800">
-            <h3 className="font-semibold text-gray-800 dark:text-gray-200">通知</h3>
-            {unreadCount > 0 && (
-              <button 
-                onClick={handleMarkAllAsRead}
-                className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300"
-              >
-                全部標為已讀
-              </button>
-            )}
-          </div>
-          <div className="max-h-96 overflow-y-auto">
-            {notifications.length === 0 ? (
-              <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                沒有新通知
-              </div>
-            ) : (
-              <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-                {notifications.map((notif) => (
-                  <li 
-                    key={notif.id} 
-                    className={`p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${!notif.read ? 'bg-blue-50/50 dark:bg-blue-900/20' : ''}`}
-                  >
-                    <a href={notif.link || '#'} className="block">
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="flex-1">
-                          <p className={`text-sm ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-800 dark:text-gray-300'}`}>
-                            {notif.title}
-                          </p>
-                          {notif.body && (
-                            <p className="text-xs text-gray-500 mt-1 line-clamp-2">
-                              {notif.body}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95, y: -10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -10 }}
+            transition={{ type: "spring", stiffness: 400, damping: 30 }}
+            className="absolute right-0 mt-2 w-80 bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-lg shadow-xl z-50 origin-top-right overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-800">
+              <h3 className="font-semibold text-gray-800 dark:text-gray-200">通知</h3>
+              {unreadCount > 0 && (
+                <button 
+                  onClick={handleMarkAllAsRead}
+                  className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300"
+                >
+                  全部標為已讀
+                </button>
+              )}
+            </div>
+            <div className="max-h-96 overflow-y-auto">
+              {notifications.length === 0 ? (
+                <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                  沒有新通知
+                </div>
+              ) : (
+                <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {notifications.map((notif) => (
+                    <li 
+                      key={notif.id} 
+                      className={`p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${!notif.read ? 'bg-blue-50/50 dark:bg-blue-900/20' : ''}`}
+                    >
+                      <a href={notif.link || '#'} className="block">
+                        <div className="flex justify-between items-start gap-2">
+                          <div className="flex-1">
+                            <p className={`text-sm ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-800 dark:text-gray-300'}`}>
+                              {notif.title}
                             </p>
+                            {notif.body && (
+                              <p className="text-xs text-gray-500 mt-1 line-clamp-2">
+                                {notif.body}
+                              </p>
+                            )}
+                            <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-2">
+                              {formatDistanceToNow(new Date(notif.created_at), { addSuffix: true, locale: zhTW })}
+                            </p>
+                          </div>
+                          {!notif.read && (
+                            <button
+                              onClick={(e) => handleMarkAsRead(notif.id, e)}
+                              className="p-1 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded-full transition-colors"
+                              title="標為已讀"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
                           )}
-                          <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-2">
-                            {formatDistanceToNow(new Date(notif.created_at), { addSuffix: true, locale: zhTW })}
-                          </p>
                         </div>
-                        {!notif.read && (
-                          <button
-                            onClick={(e) => handleMarkAsRead(notif.id, e)}
-                            className="p-1 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded-full transition-colors"
-                            title="標為已讀"
-                          >
-                            <Check className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      )}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

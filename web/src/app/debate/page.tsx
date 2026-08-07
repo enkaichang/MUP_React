@@ -268,19 +268,21 @@ export default function DebatePage() {
         )}
       </div>
 
-      {/* Floating Action Button for Mobile */}
-      <div className="fixed bottom-8 right-8 z-[60] lg:hidden flex flex-col gap-4">
+      {/* Floating Action Buttons for Mobile */}
+      <div className="fixed bottom-6 left-6 right-6 z-[60] md:hidden flex gap-3">
         <button 
           onClick={() => setIsJoinModalOpen(true)}
-          className="w-14 h-14 bg-gray-900 text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
+          className="flex-1 h-14 bg-gray-900 text-white rounded-full shadow-2xl flex items-center justify-center gap-2 active:scale-95 transition-all font-bold text-sm border border-gray-700"
         >
-          <Plus className="text-2xl w-6 h-6" />
+          <Plus className="w-5 h-5" />
+          加入房間
         </button>
         <button 
           onClick={() => setIsModalOpen(true)}
-          className="w-16 h-16 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
+          className="flex-[1.5] h-14 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center gap-2 active:scale-95 transition-all font-bold text-sm"
         >
-          <PlusCircle className="text-3xl w-8 h-8" />
+          <PlusCircle className="w-5 h-5" />
+          開設新房間
         </button>
       </div>
 
@@ -318,7 +320,7 @@ export default function DebatePage() {
             </div>
           ) : liveRooms.length > 0 ? (
             liveRooms.map((room) => (
-              <Link key={room.id} href={`/debate/${room.id}`} className="group block bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 dark:hover:border-primary/40 transition-all duration-500">
+              <Link key={room.id} href={`/debate/${room.id}`} className="group block bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-6 md:p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 dark:hover:border-primary/40 transition-all duration-500">
                 <div className="flex justify-between items-start mb-6">
                   <span className="px-3 py-1 bg-gray-100 dark:bg-gray-800 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">自訂主題</span>
                   <div className="flex items-center gap-1.5 text-xs text-error font-bold">

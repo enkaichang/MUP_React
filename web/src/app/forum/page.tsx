@@ -53,11 +53,11 @@ export default async function ForumHomePage({
              <div className="w-2 h-2 rounded-full bg-primary animate-pulse"></div>
              <span className="text-[10px] font-bold tracking-[0.3em] text-muted-foreground uppercase">/ 數位論壇</span>
           </div>
-          <h1 className="text-5xl md:text-7xl font-bold tracking-tighter leading-[1.1] font-display">
+          <h1 className="text-4xl md:text-7xl font-bold tracking-tighter leading-[1.1] font-display mt-2 md:mt-0">
             共創<span className="text-primary">共識</span>的對話空間
           </h1>
         </div>
-        <div className="flex items-center gap-2 text-muted-foreground italic text-xs font-medium uppercase tracking-widest bg-white dark:bg-[#111111] px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-xl">
+        <div className="flex items-center gap-2 text-muted-foreground italic text-[10px] md:text-xs font-medium uppercase tracking-widest bg-white dark:bg-[#111111] px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-xl">
           <Lock className="w-4 h-4" />
           <span>僅限官方發布議題</span>
         </div>
@@ -78,7 +78,7 @@ export default async function ForumHomePage({
         {articles.length > 0 ? (
           articles.map((article: any) => (
             <Link key={article.id} href={`/forum/${article.id}`} className="block">
-              <article className={`group relative bg-white dark:bg-[#111111] border ${article.pinned ? 'border-2 border-primary/30' : 'border-gray-200 dark:border-gray-800'} rounded-[2.5rem] p-8 md:p-10 hover:shadow-2xl hover:-translate-y-1 transition-all duration-500 cursor-pointer overflow-hidden`}>
+              <article className={`group relative bg-white dark:bg-[#111111] border ${article.pinned ? 'border-2 border-primary/30' : 'border-gray-200 dark:border-gray-800'} rounded-[2rem] md:rounded-[2.5rem] p-6 md:p-10 hover:shadow-2xl hover:-translate-y-1 transition-all duration-500 cursor-pointer overflow-hidden`}>
                 {/* Background Image & Gradient */}
                 <div className="absolute inset-0 z-0 pointer-events-none">
                   {article.imgs && article.imgs.length > 0 ? (
@@ -107,14 +107,14 @@ export default async function ForumHomePage({
                         發布於 {new Date(article.date).toLocaleDateString()}
                       </span>
                     </div>
-                    <h3 className="text-2xl md:text-3xl font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors mb-4 font-display line-clamp-2">
+                    <h3 className="text-xl md:text-3xl font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors mb-4 font-display line-clamp-2">
                       {article.title}
                     </h3>
-                    <p className="text-muted-foreground text-base leading-relaxed max-w-3xl line-clamp-2">
+                    <p className="text-muted-foreground text-sm md:text-base leading-relaxed max-w-3xl line-clamp-2 md:line-clamp-3">
                       {article.content ? article.content.replace(/<[^>]*>?/gm, '').substring(0, 150) : ''}...
                     </p>
                   </div>
-                  <div className="flex md:flex-col justify-between items-end md:w-32">
+                  <div className="flex md:flex-col justify-between items-end md:w-32 mt-2 md:mt-0">
                     <div className="flex -space-x-3">
                       {/* Decorative elements */}
                     </div>
