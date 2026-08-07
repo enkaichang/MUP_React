@@ -7,7 +7,7 @@ import { LogOut, User, PenSquare } from 'lucide-react'
 import { logout } from '@/app/actions/auth'
 import { User as SupabaseUser } from '@supabase/supabase-js'
 
-export function UserDropdown({ user }: { user: SupabaseUser }) {
+export function UserDropdown({ user, isOfficial }: { user: SupabaseUser, isOfficial?: boolean }) {
   const [isOpen, setIsOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
@@ -55,14 +55,16 @@ export function UserDropdown({ user }: { user: SupabaseUser }) {
             <p className="text-xs text-muted-foreground truncate mt-0.5">{user?.email}</p>
           </div>
           <div className="p-2 flex flex-col gap-1">
-            <Link 
-              href="/forum/edit" 
-              className="flex items-center gap-3 px-3 py-2 text-sm text-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-full transition-colors font-medium"
-              onClick={() => setIsOpen(false)}
-            >
-              <PenSquare className="w-4 h-4 text-primary" />
-              發布文章
-            </Link>
+            {isOfficial && (
+              <Link 
+                href="/forum/edit" 
+                className="flex items-center gap-3 px-3 py-2 text-sm text-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-full transition-colors font-medium"
+                onClick={() => setIsOpen(false)}
+              >
+                <PenSquare className="w-4 h-4 text-primary" />
+                發布文章
+              </Link>
+            )}
             <Link 
               href={`/dashboard/${user?.user_metadata?.username || displayName}`} 
               className="flex items-center gap-3 px-3 py-2 text-sm text-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-full transition-colors font-medium"

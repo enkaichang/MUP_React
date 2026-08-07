@@ -321,7 +321,12 @@ export async function createArticle(
 
   if (!user) return { error: 'Not authenticated' };
 
-  const { data: profile } = await supabase.from('users').select('username').eq('user_id', user.id).single();
+  const { data: profile } = await supabase.from('users').select('username, is_official').eq('user_id', user.id).single();
+  
+  if (!profile?.is_official) {
+    return { error: '只有官方帳號才能發文' };
+  }
+  
   const username = profile?.username || user.id;
 
   const newArticle = {
@@ -395,6 +400,41 @@ export async function getUserArticles(userId: string) {
 
   if (error || !data) return [];
   return data;
+}
+
+export async function getUserDebatePosts(userId: string) {
+  const supabase = await createClient();
+
+  // Get user_id from username
+  const { data: profile } = await supabase
+    .from('users')
+    .select('user_id')
+    .eq('username', userId)
+    .single();
+
+  const uid = profile?.user_id || userId;
+
+  const { data, error } = await supabase
+    .from('async_debate_posts')
+    .select('*')
+    .eq('user_id', uid)
+    .order('created_at', { ascending: false });
+
+  if (error || !data) return [];
+
+  // Fetch parent article titles
+  const articleIds = Array.from(new Set(data.map((p: any) => p.article_id)));
+  const { data: articles } = await supabase
+    .from('articles')
+    .select('id, title')
+    .in('id', articleIds);
+
+  const articleMap = new Map((articles || []).map((a: any) => [a.id, a.title]));
+
+  return data.map((post: any) => ({
+    ...post,
+    article_title: articleMap.get(post.article_id) || '未知文章',
+  }));
 }
 
 export async function votePoll(articleId: string, optionId: number): Promise<{ success: boolean; message?: string }> {
@@ -474,7 +514,12 @@ export async function editArticle(
 
   if (fetchError || !article) return { error: 'Article not found' };
   
-  const { data: profile } = await supabase.from('users').select('username').eq('user_id', user.id).single();
+  const { data: profile } = await supabase.from('users').select('username, is_official').eq('user_id', user.id).single();
+  
+  if (!profile?.is_official) {
+    return { error: '只有官方帳號才能編輯文章' };
+  }
+  
   const username = profile?.username || user.id;
 
   if (article.author !== username && article.author !== user.id) return { error: 'Unauthorized' };

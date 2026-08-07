@@ -1,5 +1,5 @@
 import ForumEditor from '@/components/ForumEditor';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/utils/supabase/server';
 
 export const metadata = {
@@ -10,6 +10,17 @@ export const metadata = {
 export default async function EditForumPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
+  
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    redirect('/login');
+  }
+
+  const { data: profile } = await supabase.from('users').select('is_official, username').eq('user_id', user.id).single();
+  if (!profile?.is_official) {
+    redirect('/forum');
+  }
+
   const { data, error } = await supabase
     .from('articles')
     .select('*')
@@ -18,6 +29,11 @@ export default async function EditForumPage({ params }: { params: Promise<{ id: 
     
   if (error || !data) {
     notFound();
+  }
+  
+  const username = profile?.username || user.id;
+  if (data.author !== username && data.author !== user.id) {
+    redirect('/forum');
   }
 
   return <ForumEditor initialData={data} isEdit={true} articleId={id} />;

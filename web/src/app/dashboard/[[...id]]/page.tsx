@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { createClient } from '@/utils/supabase/client';
-import { getUserArticles, deleteArticle } from '@/app/actions/article';
+import { getUserArticles, getUserDebatePosts, deleteArticle } from '@/app/actions/article';
 import { getUserAvatarMetadata, updateUserAvatar } from '@/app/actions/user';
 import { useParams } from 'next/navigation';
 
@@ -12,7 +12,8 @@ export default function DashboardPage() {
   const params = useParams();
   const targetUserId = params?.id?.[0] ? decodeURIComponent(params.id[0] as string) : undefined;
   
-  const [activeTab, setActiveTab] = useState<'authored' | 'liked'>('authored');
+  const [activeTab, setActiveTab] = useState<'authored' | 'liked' | 'debates'>('authored');
+  const [debatePosts, setDebatePosts] = useState<any[]>([]);
   const [view, setView] = useState<'dashboard' | 'notifications'>('dashboard');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [userData, setUserData] = useState<any>(null);
@@ -106,6 +107,10 @@ export default function DashboardPage() {
         }
       });
       setArticles(userArticles);
+
+      // Fetch user's async debate posts
+      const userDebatePosts = await getUserDebatePosts(profile?.username || finalUserId);
+      setDebatePosts(userDebatePosts);
 
       // Fetch notifications
       const { data: notifs } = await supabase.from('notifications').select('*').eq('user_id', finalUserId).order('created_at', { ascending: false });
@@ -279,30 +284,30 @@ export default function DashboardPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
               <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-6 rounded-3xl shadow-sm">
                 <div className="flex justify-between items-start mb-4">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/20 text-primary flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" /></svg>
                   </div>
-                  <span className="text-xs font-bold bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 px-2 py-1 rounded-md">發布文章</span>
+                  <span className="text-xs font-bold bg-primary/10 text-primary px-2 py-1 rounded-md">發布文章</span>
                 </div>
                 <div className="text-3xl font-black text-foreground mb-1">{userData.stats.articles}</div>
                 <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">總計數</div>
               </div>
               <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-6 rounded-3xl shadow-sm">
                 <div className="flex justify-between items-start mb-4">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
                   </div>
-                  <span className="text-xs font-bold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 px-2 py-1 rounded-md">總觀看</span>
+                  <span className="text-xs font-bold bg-primary/10 text-primary px-2 py-1 rounded-md">總觀看</span>
                 </div>
                 <div className="text-3xl font-black text-foreground mb-1">{userData.stats.views.toLocaleString()}</div>
                 <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">總計數</div>
               </div>
               <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-6 rounded-3xl shadow-sm">
                 <div className="flex justify-between items-start mb-4">
-                  <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" /></svg>
                   </div>
-                  <span className="text-xs font-bold bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 px-2 py-1 rounded-md">總獲讚</span>
+                  <span className="text-xs font-bold bg-primary/10 text-primary px-2 py-1 rounded-md">總獲讚</span>
                 </div>
                 <div className="text-3xl font-black text-foreground mb-1">{userData.stats.likes.toLocaleString()}</div>
                 <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">總計數</div>
@@ -320,45 +325,115 @@ export default function DashboardPage() {
                     發布文章
                   </button>
                   <button
+                    onClick={() => setActiveTab('debates')}
+                    className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all ${activeTab === 'debates' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
+                  >
+                    辯論投稿
+                  </button>
+                  <button
                     onClick={() => setActiveTab('liked')}
-                    className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all ${activeTab === 'liked' ? 'bg-rose-500 text-white shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
+                    className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all ${activeTab === 'liked' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
                   >
                     按讚收藏
                   </button>
                 </div>
 
                 <div className="space-y-4">
-                  {articles.length === 0 ? (
-                    <div className="text-center text-muted-foreground py-10">目前沒有發表任何文章</div>
-                  ) : articles.map((article) => (
-                    <div key={article.id} className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-6 rounded-3xl shadow-sm hover:shadow-md transition-shadow group">
-                      <div className="flex justify-between items-start mb-3">
-                        <span className="text-xs font-medium text-muted-foreground">{new Date(article.date).toLocaleDateString()}</span>
+                  {activeTab === 'authored' && (
+                    articles.length === 0 ? (
+                      <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-3xl p-12 text-center">
+                        <svg className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" /></svg>
+                        <p className="text-lg font-bold text-foreground mb-2">尚未發布任何文章</p>
+                        <p className="text-sm text-muted-foreground mb-6">發表的文章將會顯示在此處。</p>
                         {isOwnProfile && (
-                          <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Link href={`/forum/edit/${article.id}`} className="p-1.5 text-muted-foreground hover:text-primary bg-gray-50 dark:bg-gray-800 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-full transition-colors">
-                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
-                            </Link>
-                            <button onClick={() => handleDelete(article.id)} className="p-1.5 text-muted-foreground hover:text-red-600 bg-gray-50 dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-full transition-colors">
-                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                            </button>
-                          </div>
+                          <Link href="/forum" className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors shadow-md shadow-primary/20">
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
+                            前往論壇
+                          </Link>
                         )}
                       </div>
-                      <h3 className="text-xl font-bold text-foreground mb-2 group-hover:text-primary transition-colors">
-                        <Link href={`/forum/${article.id}`}>{article.title}</Link>
-                      </h3>
-                      <p className="text-sm text-muted-foreground mb-6 line-clamp-2">
-                        {article.ai_summary || (article.content ? article.content.replace(/<[^>]*>?/gm, '').substring(0, 100) + '...' : '')}
-                      </p>
-                      
-                      <div className="flex items-center gap-6 text-xs font-semibold text-muted-foreground">
-                        <span className="flex items-center gap-1.5"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg> {article.views || 0}</span>
-                        <span className="flex items-center gap-1.5"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg> {article.comments?.length || 0}</span>
-                        <span className="flex items-center gap-1.5 text-rose-500"><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" /></svg> {article.likes?.length || 0}</span>
+                    ) : articles.map((article) => (
+                      <div key={article.id} className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-6 rounded-3xl shadow-sm hover:shadow-md transition-shadow group">
+                        <div className="flex justify-between items-start mb-3">
+                          <span className="text-xs font-medium text-muted-foreground">{new Date(article.date).toLocaleDateString()}</span>
+                          {isOwnProfile && (
+                            <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <Link href={`/forum/edit/${article.id}`} className="p-1.5 text-muted-foreground hover:text-primary bg-gray-50 dark:bg-gray-800 hover:bg-primary/10 rounded-full transition-colors">
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                              </Link>
+                              <button onClick={() => handleDelete(article.id)} className="p-1.5 text-muted-foreground hover:text-red-600 bg-gray-50 dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-full transition-colors">
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <h3 className="text-xl font-bold text-foreground mb-2 group-hover:text-primary transition-colors">
+                          <Link href={`/forum/${article.id}`}>{article.title}</Link>
+                        </h3>
+                        <p className="text-sm text-muted-foreground mb-6 line-clamp-2">
+                          {article.ai_summary || (article.content ? article.content.replace(/<[^>]*>?/gm, '').substring(0, 100) + '...' : '')}
+                        </p>
+                        
+                        <div className="flex items-center gap-6 text-xs font-semibold text-muted-foreground">
+                          <span className="flex items-center gap-1.5"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg> {article.views || 0}</span>
+                          <span className="flex items-center gap-1.5"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg> {article.comments?.length || 0}</span>
+                          <span className="flex items-center gap-1.5 text-primary"><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" /></svg> {article.likes?.length || 0}</span>
+                        </div>
                       </div>
+                    ))
+                  )}
+
+                  {activeTab === 'debates' && (
+                    debatePosts.length === 0 ? (
+                      <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-3xl p-12 text-center">
+                        <svg className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+                        <p className="text-lg font-bold text-foreground mb-2">尚未參與任何非同步辯論</p>
+                        <p className="text-sm text-muted-foreground mb-6">在文章下方的辯論區發表觀點後將會顯示在此處。</p>
+                        {isOwnProfile && (
+                          <Link href="/forum" className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors shadow-md shadow-primary/20">
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
+                            前往論壇
+                          </Link>
+                        )}
+                      </div>
+                    ) : debatePosts.map((post) => (
+                      <Link key={post.id} href={`/forum/${post.article_id}`} className="block">
+                        <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-6 rounded-3xl shadow-sm hover:shadow-md transition-shadow group">
+                          <div className="flex justify-between items-start mb-3">
+                            <div className="flex items-center gap-2">
+                              <span className={`px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full border ${
+                                post.stance === 'pro' ? 'bg-primary/10 text-primary border-primary/20' :
+                                post.stance === 'con' ? 'bg-error/10 text-error border-error/20' :
+                                'bg-gray-100 dark:bg-gray-800 text-muted-foreground border-gray-200 dark:border-gray-700'
+                              }`}>
+                                {post.stance === 'pro' ? '正方' : post.stance === 'con' ? '反方' : '中立'}
+                              </span>
+                              <span className="text-xs text-muted-foreground">· {new Date(post.created_at).toLocaleDateString()}</span>
+                            </div>
+                          </div>
+                          <h3 className="text-xl font-bold text-foreground mb-2 group-hover:text-primary transition-colors">{post.title}</h3>
+                          <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
+                            {post.content ? post.content.replace(/<[^>]*>?/gm, '').substring(0, 120) + '...' : ''}
+                          </p>
+                          <div className="flex items-center justify-between text-xs text-muted-foreground">
+                            <span className="font-medium">來自文章：{post.article_title}</span>
+                            <span className="flex items-center gap-1.5 font-semibold text-primary">
+                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" /></svg>
+                              {Array.isArray(post.liked_by_users) ? post.liked_by_users.length : 0}
+                            </span>
+                          </div>
+                        </div>
+                      </Link>
+                    ))
+                  )}
+
+                  {activeTab === 'liked' && (
+                    <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-3xl p-12 text-center">
+                      <svg className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" /></svg>
+                      <p className="text-lg font-bold text-foreground mb-2">收藏功能即將推出</p>
+                      <p className="text-sm text-muted-foreground">按讚收藏的文章將會在此處集中顯示。</p>
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
 

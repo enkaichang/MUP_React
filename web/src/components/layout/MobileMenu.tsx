@@ -7,7 +7,7 @@ import Image from 'next/image'
 import { X, MessageSquare, Swords, LayoutDashboard, PenSquare } from 'lucide-react'
 import { User as SupabaseUser } from '@supabase/supabase-js'
 
-export function MobileMenu({ user }: { user: SupabaseUser | null }) {
+export function MobileMenu({ user, isOfficial }: { user: SupabaseUser | null, isOfficial?: boolean }) {
   const [isOpen, setIsOpen] = useState(false)
   const [isMounted, setIsMounted] = useState(false)
   const [shouldRender, setShouldRender] = useState(false)
@@ -97,7 +97,7 @@ export function MobileMenu({ user }: { user: SupabaseUser | null }) {
               個人頁面
             </Link>
           )}
-          {user && (
+          {isOfficial && (
             <Link
               href="/forum/edit"
               onClick={() => setIsOpen(false)}

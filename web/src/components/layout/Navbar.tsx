@@ -8,6 +8,12 @@ import { createClient } from '@/utils/supabase/server'
 export default async function Navbar() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
+  
+  let isOfficial = false
+  if (user) {
+    const { data: profile } = await supabase.from('users').select('is_official').eq('user_id', user.id).single()
+    isOfficial = profile?.is_official || false
+  }
 
   return (
     <nav className="sticky top-0 z-[100] w-full px-6 py-4 flex items-center justify-between text-sm font-medium tracking-tight bg-background/80 backdrop-blur-md border-b border-gray-200 dark:border-gray-800">
@@ -33,13 +39,13 @@ export default async function Navbar() {
       <div className="flex items-center gap-4 sm:gap-6">
         <NotificationDropdown />
         {user ? (
-          <UserDropdown user={user} />
+          <UserDropdown user={user} isOfficial={isOfficial} />
         ) : (
           <Link href="/login" className="hidden sm:inline-flex px-4 py-2 sm:px-5 sm:py-2.5 bg-foreground dark:bg-white hover:bg-primary dark:hover:bg-primary hover:text-white dark:hover:text-white text-background dark:text-black rounded-full transition-all duration-300 font-bold">
             登入
           </Link>
         )}
-        <MobileMenu user={user} />
+        <MobileMenu user={user} isOfficial={isOfficial} />
       </div>
     </nav>
   )
