@@ -6,6 +6,7 @@ import {
   Users, Clock, CheckCircle2, ThumbsUp, MessageCircle,
   XCircle, Plus, X, Trash2
 } from 'lucide-react';
+import PostingTermsNotice from '@/components/PostingTermsNotice';
 import { getArticle } from '@/app/actions/article';
 import { getAsyncDebatePosts, createAsyncDebatePost, likeAsyncDebatePost, deleteAsyncDebatePost } from '@/app/actions/async_debate';
 import { createClient } from '@/utils/supabase/client';
@@ -380,6 +381,8 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                   className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none"
                 ></textarea>
               </div>
+
+              <PostingTermsNotice variant="compact" />
 
               <button
                 onClick={handleCreatePost}

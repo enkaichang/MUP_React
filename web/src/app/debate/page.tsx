@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { 
   Users, Clock, Plus, PlusCircle, Radio, Calendar, ChevronLeft, ChevronRight, X, AlertCircle
 } from 'lucide-react';
+import PostingTermsNotice from '@/components/PostingTermsNotice';
 import { getWaitingRooms, createDebateRoom, getRoomByInviteCode } from '@/app/actions/debate';
 import { getArticles } from '@/app/actions/article';
 
@@ -419,6 +420,8 @@ export default function DebatePage() {
                   {errorMsg}
                 </div>
               )}
+
+              <PostingTermsNotice variant="compact" />
 
               <button 
                 onClick={handleCreateRoom}

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ThumbsUp, MessageSquare, Send, Edit2, Trash2, Reply, Heart } from 'lucide-react';
+import PostingTermsNotice from '@/components/PostingTermsNotice';
 import { likeArticle, addComment, deleteCommentAction, editCommentAction, likeCommentAction, addReplyAction } from '@/app/actions/article';
 import { Comment, CommentReply } from '@/types/supabase';
 import { formatDistanceToNow } from 'date-fns';
@@ -163,6 +164,7 @@ export function ArticleInteractions({ articleId, initialLikesCount, initialComme
             <span className="hidden sm:inline">送出</span>
           </button>
         </form>
+        <PostingTermsNotice variant="compact" className="mt-3" />
       </div>
 
       <div className="space-y-6">

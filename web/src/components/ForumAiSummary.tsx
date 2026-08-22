@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react';
 import Link from 'next/link';
+import PostingTermsNotice from '@/components/PostingTermsNotice';
 
 export default function ForumAiSummary() {
   const [keyword, setKeyword] = useState('');
@@ -268,6 +269,7 @@ export default function ForumAiSummary() {
                   placeholder="請輸入文章標題" 
                 />
               </div>
+              <PostingTermsNotice variant="compact" />
               <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
                 <span className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">將以此內容建立新文章</span>
                 <button 

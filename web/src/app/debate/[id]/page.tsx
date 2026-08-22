@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import { getRoom, getMessages, sendMessage, endTurn, castSpectatorVote, judgeDebate, joinRoom } from '@/app/actions/debate';
 import ScoreRadarChart from '@/components/ScoreRadarChart';
+import PostingTermsNotice from '@/components/PostingTermsNotice';
 
 function formatModelName(modelStr?: string) {
   if (!modelStr) return 'AI 裁判';
@@ -479,6 +480,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 最少 10 字
               </span>
               <span className={messageInput.length >= 10 ? 'text-primary' : ''}>{messageInput.length} 字</span>
+            </div>
+            <div className="px-2 mt-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+              <PostingTermsNotice variant="minimal" />
             </div>
           </div>
         </div>

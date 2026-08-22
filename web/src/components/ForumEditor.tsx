@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { createArticle, editArticle } from '@/app/actions/article';
 import { Bold, Heading2, List, ListOrdered, ImageIcon, Link2 } from 'lucide-react';
+import PostingTermsNotice from '@/components/PostingTermsNotice';
 
 interface ForumEditorProps {
   initialData?: any;
@@ -332,6 +333,7 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                 data-placeholder="在這裡開始書寫你的見解..."
               />
             </div>
+            <PostingTermsNotice variant="compact" className="mt-6" />
           </section>
         )}
 
@@ -480,6 +482,8 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                   發布後將無法修改，請確認內容正確。
                 </div>
               </div>
+
+              <PostingTermsNotice variant="card" />
             </div>
           </section>
         )}
