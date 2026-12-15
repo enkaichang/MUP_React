@@ -25,7 +25,7 @@ export default function LoginPage() {
         setError(error.message)
         setLoading(false)
       }
-    } catch (err) {
+    } catch {
       setError('第三方登入發生錯誤')
       setLoading(false)
     }
@@ -41,7 +41,7 @@ export default function LoginPage() {
     try {
       const res = await login(formData)
       if (res?.error) setError(res.error)
-    } catch (err) {
+    } catch {
       setError('發生未知的錯誤')
     } finally {
       setLoading(false)
@@ -49,10 +49,10 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex-grow flex items-center justify-center px-6 py-20 w-full">
+    <div className="flex-grow flex items-center justify-center px-4 sm:px-6 py-10 sm:py-20 w-full">
       <div className="w-full max-w-md">
         {/* Card Container */}
-        <div className="bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-8 md:p-12 shadow-2xl relative overflow-hidden">
+        <div className="bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-6 sm:p-8 md:p-12 shadow-2xl relative overflow-hidden">
           {/* Decorative Background Element */}
           <div className="absolute -top-24 -right-24 w-48 h-48 bg-primary/10 rounded-full blur-3xl"></div>
           
@@ -77,18 +77,18 @@ export default function LoginPage() {
 
                   <div>
                     <label htmlFor="email" className="block text-xs font-bold uppercase tracking-widest text-muted-foreground mb-2 ml-1">帳號名稱或電子郵件</label>
-                    <input type="text" id="email" name="email" required placeholder="username 或 name@example.com" className="w-full bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700 rounded-full py-3.5 px-4 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-sm placeholder:text-zinc-400 dark:placeholder:text-zinc-600 text-foreground" />
+                    <input type="text" id="email" name="email" required placeholder="username 或 name@example.com" className="w-full bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700 rounded-full py-3.5 px-4 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-base sm:text-sm placeholder:text-zinc-400 dark:placeholder:text-zinc-600 text-foreground" />
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-2 ml-1">
                       <label htmlFor="password" className="block text-xs font-bold uppercase tracking-widest text-muted-foreground">密碼</label>
-                      <Link href="#forgot-password" className="text-xs font-medium text-primary hover:underline">忘記密碼？</Link>
+                      <Link href="/forgot-password" className="text-xs font-medium text-primary hover:underline py-2 inline-block">忘記密碼？</Link>
                     </div>
-                    <input type="password" id="password" name="password" required placeholder="••••••••" className="w-full bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700 rounded-full py-3.5 px-4 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-sm placeholder:text-zinc-400 dark:placeholder:text-zinc-600 text-foreground" />
+                    <input type="password" id="password" name="password" required placeholder="••••••••" className="w-full bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700 rounded-full py-3.5 px-4 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-base sm:text-sm placeholder:text-zinc-400 dark:placeholder:text-zinc-600 text-foreground" />
                   </div>
 
-              <button disabled={loading} type="submit" className="w-full py-4 bg-primary text-white rounded-full font-bold hover:bg-secondary transition-all duration-300 shadow-lg mt-2 disabled:opacity-50">
+              <button disabled={loading} type="submit" className="w-full py-4 bg-primary text-white dark:text-slate-950 rounded-full font-bold hover:bg-secondary transition-all duration-300 shadow-lg mt-2 disabled:opacity-50">
                 {loading ? '處理中...' : '立即登入'}
               </button>
             </form>
@@ -117,17 +117,17 @@ export default function LoginPage() {
 
                 </div>
 
-                <p className="text-center mt-10 text-sm text-muted-foreground">
+                <p className="text-center mt-8 text-sm text-muted-foreground">
                   尚未成為數友？{' '}
-                  <Link href="/register" className="text-primary font-bold hover:underline">註冊新帳號</Link>
+                  <Link href="/register" className="text-primary font-bold hover:underline py-2 inline-block">註冊新帳號</Link>
                 </p>
           </div>
         </div>
 
         {/* Bottom Links */}
-        <div className="mt-8 flex justify-center gap-6 text-xs text-muted-foreground font-medium">
-          <Link href="/privacy-policy" className="hover:text-foreground">隱私權政策</Link>
-          <Link href="/" className="hover:text-foreground">返回首頁</Link>
+        <div className="mt-6 flex justify-center gap-6 text-xs text-muted-foreground font-medium">
+          <Link href="/privacy-policy" className="hover:text-foreground py-2 inline-block">隱私權政策</Link>
+          <Link href="/" className="hover:text-foreground py-2 inline-block">返回首頁</Link>
         </div>
       </div>
     </div>

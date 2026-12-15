@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { sanitizeUrl } from '@/utils/url';
 
 interface VerifyEmailProps {
   confirmationUrl: string;
@@ -6,7 +7,9 @@ interface VerifyEmailProps {
 
 export const VerifyEmail: React.FC<Readonly<VerifyEmailProps>> = ({
   confirmationUrl,
-}) => (
+}) => {
+  const safeUrl = sanitizeUrl(confirmationUrl, '#');
+  return (
   <div style={{
     fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
     backgroundColor: "#fcfdfe",
@@ -62,7 +65,7 @@ export const VerifyEmail: React.FC<Readonly<VerifyEmailProps>> = ({
 
       {/* Verify Button */}
       <a 
-        href={confirmationUrl} 
+        href={safeUrl} 
         style={{
           display: "inline-block",
           backgroundColor: "#3A7CA5",
@@ -101,4 +104,5 @@ export const VerifyEmail: React.FC<Readonly<VerifyEmailProps>> = ({
       </div>
     </div>
   </div>
-);
+  );
+};

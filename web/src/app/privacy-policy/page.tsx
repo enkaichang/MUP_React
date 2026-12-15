@@ -7,7 +7,7 @@ export const metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <main className="max-w-4xl mx-auto px-6 md:px-12 pt-32 pb-12">
+    <div className="max-w-4xl mx-auto px-6 md:px-12 pt-8 md:pt-16 pb-12">
       {/* 標題區 */}
       <div className="mb-10">
         <h1 className="text-gray-900 dark:text-white text-4xl md:text-6xl font-black mb-4">
@@ -22,7 +22,7 @@ export default function PrivacyPolicyPage() {
       </div>
 
       {/* 前言 */}
-      <div className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-8 rounded-3xl mb-8 shadow-sm">
+      <div className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-5 sm:p-8 rounded-3xl mb-8 shadow-sm">
         <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
           歡迎來到「數學無法黨」（以下簡稱「本黨」、「我們」或「本站」）。我們重視您的隱私，並致力於保護您在使用本站各項服務時所產生的個人資料。本隱私權聲明說明我們如何蒐集、使用、保存與保護您的資訊，以及您所擁有的相關權利。
         </p>
@@ -146,11 +146,11 @@ export default function PrivacyPolicyPage() {
       <div className="mt-12 text-center">
         <Link
           href="/forum"
-          className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-secondary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 dark:focus:ring-offset-black"
+          className="inline-flex items-center justify-center min-h-[44px] rounded-full bg-primary px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-secondary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 dark:focus:ring-offset-black"
         >
           返回論壇首頁
         </Link>
       </div>
-    </main>
+    </div>
   );
 }

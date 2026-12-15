@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/utils/supabase/server'
-import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { createAdminClient } from '@/utils/supabase/admin'
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/'
 
   if (code) {
     const supabase = await createClient()
@@ -19,36 +18,84 @@ export async function GET(request: Request) {
         const meta = user.user_metadata || {}
         const email = user.email
         const displayName = meta.full_name || meta.name || meta.user_name || email?.split('@')[0] || '使用者'
-        const avatarUrl = meta.avatar_url || meta.picture || ''
 
-        const supabaseAdmin = createSupabaseClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.SUPABASE_SERVICE_ROLE_KEY!
-        )
+        const supabaseAdmin = createAdminClient()
 
-        // 自動同步/新增資料至 public.users 資料表 (使用 admin 權限避開 RLS)
-        await supabaseAdmin.from('users').upsert(
-          {
+        // 檢查使用者是否已存在於 public.users，避免覆寫已存在的自訂帳號名稱
+        const { data: existingUser } = await supabaseAdmin
+          .from('users')
+          .select('user_id, email, username, display_name')
+          .eq('user_id', user.id)
+          .maybeSingle()
+
+        if (existingUser) {
+          // 若已存在，僅更新缺少之 email 等欄位，保留原本的 username 與 display_name
+          const updates: { email?: string } = {}
+          if (!existingUser.email && email) updates.email = email
+          if (Object.keys(updates).length > 0) {
+            const { error: updateError } = await supabaseAdmin
+              .from('users')
+              .update(updates)
+              .eq('user_id', user.id)
+            if (updateError) {
+              console.error('Error updating user record in auth callback:', updateError)
+            }
+          }
+        } else {
+          // 若為全新帳號，才建立新紀錄
+          const { error: insertError } = await supabaseAdmin.from('users').insert({
             user_id: user.id,
             email: email,
             username: displayName,
             display_name: displayName,
             role: 'user',
-          },
-          { onConflict: 'user_id', ignoreDuplicates: false }
-        )
+          })
+          if (insertError) {
+            console.error('Error inserting user record in auth callback:', insertError)
+          }
+        }
       }
 
-      const forwardedHost = request.headers.get('x-forwarded-host')
-      const isLocalEnv = process.env.NODE_ENV === 'development'
-      
-      if (isLocalEnv) {
-        return NextResponse.redirect(`${origin}${next}`)
-      } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${next}`)
-      } else {
-        return NextResponse.redirect(`${origin}${next}`)
+      const rawNext = searchParams.get('next') ?? '/'
+      let safeNext = '/'
+      if (rawNext && !rawNext.includes('\\')) {
+        try {
+          const parsedNext = new URL(rawNext, origin)
+          if (parsedNext.origin === origin && parsedNext.pathname.startsWith('/')) {
+            safeNext = `${parsedNext.pathname}${parsedNext.search}${parsedNext.hash}`
+          }
+        } catch {
+          safeNext = '/'
+        }
       }
+
+      const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, '')
+      const requestHost = new URL(request.url).host
+      const allowedHosts = new Set<string>([
+        requestHost,
+        ...(process.env.ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean) ?? []),
+      ])
+      if (siteUrl) {
+        try {
+          allowedHosts.add(new URL(siteUrl).host)
+        } catch {
+          // ignore invalid NEXT_PUBLIC_SITE_URL
+        }
+      }
+
+      const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
+      const isLocalEnv = process.env.NODE_ENV === 'development'
+
+      let redirectBase = origin
+      if (!isLocalEnv) {
+        if (siteUrl) {
+          redirectBase = siteUrl
+        } else if (forwardedHost && allowedHosts.has(forwardedHost)) {
+          redirectBase = `https://${forwardedHost}`
+        }
+      }
+
+      return NextResponse.redirect(`${redirectBase}${safeNext}`)
     }
   }
 

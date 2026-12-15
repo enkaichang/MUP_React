@@ -1,12 +1,18 @@
 'use server'
 
 import { createClient } from '@/utils/supabase/server'
+import { createAdminClient } from '@/utils/supabase/admin'
+import { sanitizeUrl } from '@/utils/url'
+
+const PUBLIC_USER_COLUMNS = 'user_id, username, display_name, is_official, elo_rating, debate_wins, debate_losses, debate_draws'
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ALLOWED_AVATAR_TYPES = new Set(['default', 'character', 'emoji', 'google'])
 
 export async function getUserInfo(username: string) {
-  const supabase = await createClient()
-  const { data, error } = await supabase
+  const supabaseAdmin = createAdminClient()
+  const { data, error } = await supabaseAdmin
     .from('users')
-    .select('*')
+    .select(PUBLIC_USER_COLUMNS)
     .eq('username', username)
     .single()
 
@@ -18,18 +24,18 @@ export async function getUserInfo(username: string) {
 }
 
 export async function getUserInfoById(userId: string) {
-  const supabase = await createClient()
-  let { data, error } = await supabase
+  const supabaseAdmin = createAdminClient()
+  let { data, error } = await supabaseAdmin
     .from('users')
-    .select('*')
+    .select(PUBLIC_USER_COLUMNS)
     .eq('user_id', userId)
     .single()
 
   if (!data) {
     // Fallback to username
-    const res = await supabase
+    const res = await supabaseAdmin
       .from('users')
-      .select('*')
+      .select(PUBLIC_USER_COLUMNS)
       .eq('username', userId)
       .single()
     data = res.data
@@ -44,8 +50,8 @@ export async function getUserInfoById(userId: string) {
 }
 
 export async function getOfficialAuthors() {
-  const supabase = await createClient()
-  const { data, error } = await supabase
+  const supabaseAdmin = createAdminClient()
+  const { data, error } = await supabaseAdmin
     .from('users')
     .select('username')
     .eq('is_official', true)
@@ -58,88 +64,85 @@ export async function getOfficialAuthors() {
 }
 
 export async function getAllUsers() {
-  const supabase = await createClient()
-  const { data, error } = await supabase
+  const supabaseAdmin = createAdminClient()
+  const { data, error } = await supabaseAdmin
     .from('users')
-    .select('*')
+    .select(PUBLIC_USER_COLUMNS)
 
-  if (error) {
+  if (error || !data) {
     console.error('Error getting all users:', error)
     return []
   }
-  // Remove password field if it exists
-  return data.map((u) => {
-    const { password, ...rest } = u
-    return rest
-  })
-}
-
-export async function updateUserDebateStats(userId: string, eloRating: number, wins: number, losses: number, draws: number) {
-  if (!userId) return
-
-  const supabase = await createClient()
-  const payload = {
-    elo_rating: eloRating,
-    debate_wins: wins,
-    debate_losses: losses,
-    debate_draws: draws
-  }
-
-  const { error } = await supabase
-    .from('users')
-    .update(payload)
-    .eq('user_id', userId)
-
-  if (error) {
-    // Fallback to username
-    await supabase
-      .from('users')
-      .update(payload)
-      .eq('username', userId)
-  }
+  return data
 }
 
 export async function updateUserAvatar(userId: string, avatarType: string, avatarValue: string) {
   if (!userId) return { error: 'User ID is required' }
-  
+
+  if (!ALLOWED_AVATAR_TYPES.has(avatarType)) {
+    return { error: '無效的頭像類型' }
+  }
+
+  const trimmedValue = typeof avatarValue === 'string' ? avatarValue.trim() : ''
+  if (trimmedValue.length > 20) {
+    return { error: '頭像內容過長' }
+  }
+  if ((avatarType === 'character' || avatarType === 'emoji') && !trimmedValue) {
+    return { error: '請輸入頭像內容' }
+  }
+
   const supabase = await createClient()
-  
-  // We use the normal client for self-update, but wait, updating `user_metadata` 
-  // via normal client is done by supabase.auth.updateUser() which requires an active session.
-  // In server actions, the session is tied to the user making the request.
+  const { data: { user } } = await supabase.auth.getUser()
+
+  if (!user || user.id !== userId) {
+    return { error: '未經授權的操作' }
+  }
+
+  // We use the normal client for self-update, updating `user_metadata` via supabase.auth.updateUser().
   const { error } = await supabase.auth.updateUser({
-    data: { 
-      avatar_type: avatarType, 
-      avatar_value: avatarValue 
+    data: {
+      avatar_type: avatarType,
+      avatar_value: trimmedValue
     }
   })
 
   if (error) {
     console.error('Error updating user avatar:', error)
-    return { error: error.message }
+    return { error: '更新頭像失敗，請稍後再試' }
   }
-  
+
   return { success: true }
 }
 
 export async function getUserAvatarMetadata(userId: string) {
-  // To get another user's metadata, we need to use the admin client
-  const { createClient: createAdminClient } = await import('@supabase/supabase-js')
-  const supabaseAdmin = createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  if (typeof userId !== 'string' || !UUID_REGEX.test(userId)) {
+    return null
+  }
+
+  const supabaseAdmin = createAdminClient()
 
   const { data: { user }, error } = await supabaseAdmin.auth.admin.getUserById(userId)
-  
+
   if (error || !user) {
     console.error('Error fetching user avatar metadata:', error)
     return null
   }
-  
+
+  const rawAvatarUrl =
+    typeof user.user_metadata?.avatar_url === 'string'
+      ? user.user_metadata.avatar_url
+      : typeof user.user_metadata?.picture === 'string'
+        ? user.user_metadata.picture
+        : undefined
+  const sanitizedUrl = rawAvatarUrl ? sanitizeUrl(rawAvatarUrl, '') : ''
+  const safeAvatarUrl =
+    sanitizedUrl.startsWith('http://') || sanitizedUrl.startsWith('https://')
+      ? sanitizedUrl
+      : undefined
+
   return {
     avatar_type: user.user_metadata?.avatar_type,
     avatar_value: user.user_metadata?.avatar_value,
-    avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture
+    avatar_url: safeAvatarUrl
   }
 }

@@ -7,7 +7,7 @@ export const metadata = {
 
 export default function AboutPage() {
   return (
-    <main className="max-w-4xl mx-auto px-6 md:px-12 pt-32 pb-12">
+    <div className="max-w-4xl mx-auto px-6 md:px-12 pt-8 md:pt-16 pb-12">
       {/* 標題區 */}
       <div className="mb-10">
         <h1 className="text-gray-900 dark:text-white text-4xl md:text-6xl font-black mb-4">
@@ -67,11 +67,11 @@ export default function AboutPage() {
       <div className="mt-12 text-center">
         <Link
           href="/forum"
-          className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-secondary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 dark:focus:ring-offset-black"
+          className="inline-flex items-center justify-center min-h-[44px] rounded-full bg-primary px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-secondary focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 dark:focus:ring-offset-black"
         >
           返回論壇首頁
         </Link>
       </div>
-    </main>
+    </div>
   );
 }

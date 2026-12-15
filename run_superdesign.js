@@ -2,7 +2,7 @@ const { execSync } = require('child_process');
 
 const args = [
   '--yes',
-  '@superdesign/cli@latest',
+  '@superdesign/cli',
   'execute-flow-pages',
   '--draft-id',
   'db14dcec-61c1-4502-b9b9-0d891025a239',

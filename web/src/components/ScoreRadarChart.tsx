@@ -88,17 +88,17 @@ export default function ScoreRadarChart({
     .join(' ');
 
   return (
-    <div className="w-full bg-muted/40 rounded-3xl p-6 border border-gray-200 dark:border-gray-800 backdrop-blur-sm">
+    <div className="w-full bg-muted/40 rounded-3xl p-4 sm:p-6 border border-gray-200 dark:border-gray-800 backdrop-blur-sm">
       {/* Legend & Overall Summary Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-4 border-b border-gray-200/60 dark:border-gray-800/60">
-        <div className="flex items-center gap-6">
+      <div className="flex flex-wrap items-center justify-center sm:justify-between gap-x-4 gap-y-2 mb-4 sm:mb-6 pb-4 border-b border-gray-200/60 dark:border-gray-800/60">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 max-w-full min-w-0">
           {/* Pro Legend */}
-          <div className="flex items-center gap-2.5">
-            <span className="w-3.5 h-3.5 rounded-full bg-primary shadow-xs inline-block" />
-            <div>
-              <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                {proName}
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-mono">
+          <div className="flex items-center gap-2 min-w-0 max-w-full">
+            <span className="w-3.5 h-3.5 rounded-full bg-primary shadow-xs inline-block shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-foreground flex items-center gap-1.5 min-w-0">
+                <span className="truncate max-w-[140px] sm:max-w-none">{proName}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-mono shrink-0">
                   {proAvg} 分
                 </span>
               </div>
@@ -106,12 +106,12 @@ export default function ScoreRadarChart({
           </div>
 
           {/* Con Legend */}
-          <div className="flex items-center gap-2.5">
-            <span className="w-3.5 h-3.5 rounded-full bg-error shadow-xs inline-block" />
-            <div>
-              <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                {conName}
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-error/10 text-error border border-error/20 font-mono">
+          <div className="flex items-center gap-2 min-w-0 max-w-full">
+            <span className="w-3.5 h-3.5 rounded-full bg-error shadow-xs inline-block shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-foreground flex items-center gap-1.5 min-w-0">
+                <span className="truncate max-w-[140px] sm:max-w-none">{conName}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-error/10 text-error border border-error/20 font-mono shrink-0">
                   {conAvg} 分
                 </span>
               </div>
@@ -127,8 +127,8 @@ export default function ScoreRadarChart({
       {/* SVG Radar Chart */}
       <div className="relative w-full flex justify-center py-2">
         <svg
-          viewBox="0 0 360 330"
-          className="w-full max-w-[380px] h-auto overflow-visible select-none"
+          viewBox="-35 0 430 330"
+          className="w-full max-w-[400px] h-auto select-none"
         >
           <defs>
             {/* Gradients for fills */}
@@ -270,7 +270,7 @@ export default function ScoreRadarChart({
                   y={ly}
                   textAnchor={textAnchor}
                   dominantBaseline={baseline}
-                  className="fill-foreground text-[12px] font-bold tracking-wider"
+                  className="fill-foreground text-[13px] sm:text-[12px] font-bold tracking-wider"
                 >
                   {metric}
                 </text>
@@ -280,13 +280,13 @@ export default function ScoreRadarChart({
                   y={
                     ly +
                     (baseline === 'hanging'
-                      ? 15
+                      ? 16
                       : baseline === 'alphabetic'
-                      ? -15
-                      : 14)
+                      ? -16
+                      : 15)
                   }
                   textAnchor={textAnchor}
-                  className="text-[10px] font-mono font-semibold tracking-tight"
+                  className="text-[11px] sm:text-[10px] font-mono font-semibold tracking-tight"
                 >
                   <tspan className="fill-[var(--color-primary)] font-bold">{proV}</tspan>
                   <tspan className="fill-muted-foreground mx-1"> vs </tspan>

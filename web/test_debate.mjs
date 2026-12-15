@@ -1,6 +1,17 @@
 import { chromium } from 'playwright';
 
 (async () => {
+  const requiredEnvVars = [
+    'TEST_USER1_EMAIL',
+    'TEST_USER1_PASSWORD',
+    'TEST_USER2_EMAIL',
+    'TEST_USER2_PASSWORD',
+  ];
+  const missingEnvVars = requiredEnvVars.filter((key) => !process.env[key]);
+  if (missingEnvVars.length > 0) {
+    throw new Error(`Missing required environment variables: ${missingEnvVars.join(', ')}`);
+  }
+
   const browser = await chromium.launch({ headless: true });
   
   const ctx1 = await browser.newContext();
@@ -59,11 +70,11 @@ import { chromium } from 'playwright';
 
   try {
     console.log("Logging in user 1...");
-    await login(p1, 'enkaichang1010@gmail.com', '654321');
+    await login(p1, process.env.TEST_USER1_EMAIL, process.env.TEST_USER1_PASSWORD);
     console.log("User 1 logged in.");
     
     console.log("Logging in user 2...");
-    await login(p2, 'kasenkapiar010199@gmail.com', '123456');
+    await login(p2, process.env.TEST_USER2_EMAIL, process.env.TEST_USER2_PASSWORD);
     console.log("User 2 logged in.");
     
     // User 1 creates debate

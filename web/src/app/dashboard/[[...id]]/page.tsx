@@ -5,121 +5,200 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { createClient } from '@/utils/supabase/client';
 import { getUserArticles, getUserDebatePosts, deleteArticle } from '@/app/actions/article';
-import { getUserAvatarMetadata, updateUserAvatar } from '@/app/actions/user';
-import { useParams } from 'next/navigation';
+import { getUserAvatarMetadata, getUserInfoById, updateUserAvatar } from '@/app/actions/user';
+import { markAllAsRead } from '@/app/actions/notification';
+import { sanitizeUrl } from '@/utils/url';
+import type { Article, AsyncDebatePost, Notification } from '@/types/supabase';
+import { useParams, useRouter } from 'next/navigation';
+
+type DashboardDebatePost = AsyncDebatePost & { article_title?: string };
+
+interface DashboardUserData {
+  username?: string;
+  name: string;
+  role: string;
+  initial: string;
+  avatarType: 'character' | 'emoji' | 'google' | 'default';
+  avatarValue: string;
+  avatarUrl: string;
+  hasGoogleAvatar: boolean;
+  stats: {
+    articles: number;
+    views: number;
+    likes: number;
+    debateRank: string;
+    debateElo: number;
+    wins: number;
+    losses: number;
+    draws: number;
+    streak: number;
+  };
+}
+
+function getRankName(elo: number) {
+  if (elo > 1800) return '倚天答辯';
+  if (elo > 1600) return '無敵垃圾桶';
+  if (elo > 1400) return '主席的暫停';
+  if (elo > 1200) return '禿子的月亮';
+  return '拍桌有用嗎';
+}
 
 export default function DashboardPage() {
   const params = useParams();
+  const router = useRouter();
   const targetUserId = params?.id?.[0] ? decodeURIComponent(params.id[0] as string) : undefined;
   
   const [activeTab, setActiveTab] = useState<'authored' | 'liked' | 'debates'>('authored');
-  const [debatePosts, setDebatePosts] = useState<any[]>([]);
+  const [debatePosts, setDebatePosts] = useState<DashboardDebatePost[]>([]);
   const [view, setView] = useState<'dashboard' | 'notifications'>('dashboard');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [userData, setUserData] = useState<any>(null);
-  const [articles, setArticles] = useState<any[]>([]);
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [userData, setUserData] = useState<DashboardUserData | null>(null);
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isMarkingRead, setIsMarkingRead] = useState(false);
   const [isOwnProfile, setIsOwnProfile] = useState(false);
   const [isEditAvatarModalOpen, setIsEditAvatarModalOpen] = useState(false);
   const [editAvatarType, setEditAvatarType] = useState<'character' | 'emoji' | 'google' | 'default'>('default');
   const [editAvatarValue, setEditAvatarValue] = useState('');
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
 
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
   useEffect(() => {
+    if (!isMobileSidebarOpen && !isEditAvatarModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isEditAvatarModalOpen && !isUpdatingAvatar) {
+          setIsEditAvatarModalOpen(false);
+        } else if (isMobileSidebarOpen) {
+          setIsMobileSidebarOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileSidebarOpen, isEditAvatarModalOpen, isUpdatingAvatar]);
+
+  useEffect(() => {
+    let mounted = true;
     async function loadData() {
-      const supabase = createClient();
-      
-      const { data: { user } } = await supabase.auth.getUser();
+      try {
+        const supabase = createClient();
 
-      let finalUserId: string = targetUserId || '';
-      let currentUserEmail = '';
+        const { data: { user } } = await supabase.auth.getUser();
 
-      if (!finalUserId) {
-        if (!user) {
-          window.location.href = '/login';
+        let finalUserId: string = targetUserId || '';
+        let currentUserEmail = '';
+
+        if (!finalUserId) {
+          if (!user) {
+            router.replace('/login');
+            return;
+          }
+          finalUserId = user.id;
+          currentUserEmail = user.email || '';
+        }
+
+        let profile = null;
+
+        if (finalUserId) {
+          profile = await getUserInfoById(finalUserId);
+          if (profile?.user_id) {
+            finalUserId = profile.user_id;
+          }
+        }
+
+        if (!profile && targetUserId) {
+          router.replace('/404');
           return;
         }
-        finalUserId = user.id;
-        currentUserEmail = user.email || '';
-      }
 
-      let profile = null;
+        const ownProfile = Boolean(user && user.id === finalUserId);
+        if (!mounted) return;
+        setIsOwnProfile(ownProfile);
 
-      if (finalUserId) {
-        // Try fetching by username first (if URL uses username)
-        let { data: profileByUsername } = await supabase.from('users').select('*').eq('username', finalUserId).single();
-        
-        if (profileByUsername) {
-          profile = profileByUsername;
-          finalUserId = profile.user_id;
-        } else {
-          // Fallback to user_id (if URL uses UUID or it's the current user)
-          const { data: profileById } = await supabase.from('users').select('*').eq('user_id', finalUserId).single();
-          profile = profileById;
+        const userArticles = (await getUserArticles(profile?.username || finalUserId)) as Article[];
+
+        let totalViews = 0;
+        let totalLikes = 0;
+        userArticles.forEach((a) => {
+          totalViews += (a.views || 0);
+          totalLikes += (a.likes?.length || 0);
+        });
+
+        let userAvatarMeta = null;
+        if (finalUserId) {
+          userAvatarMeta = await getUserAvatarMetadata(finalUserId);
+        }
+        const rawAvatarType = userAvatarMeta?.avatar_type;
+        const avatarType: DashboardUserData['avatarType'] =
+          rawAvatarType === 'character' || rawAvatarType === 'emoji' || rawAvatarType === 'google' || rawAvatarType === 'default'
+            ? rawAvatarType
+            : 'default';
+        const avatarValue = userAvatarMeta?.avatar_value || '';
+        const avatarUrl = sanitizeUrl(userAvatarMeta?.avatar_url, '');
+
+        if (!mounted) return;
+        setUserData({
+          username: profile?.username,
+          name: profile?.username || profile?.display_name || currentUserEmail?.split('@')[0] || 'User',
+          role: profile?.is_official ? '官方帳號' : '一般帳號',
+          initial: (profile?.username || profile?.display_name || currentUserEmail || 'U')[0].toUpperCase(),
+          avatarType,
+          avatarValue,
+          avatarUrl,
+          hasGoogleAvatar: Boolean(avatarUrl),
+          stats: {
+            articles: userArticles.length,
+            views: totalViews,
+            likes: totalLikes,
+            debateRank: getRankName(profile?.elo_rating || 1000),
+            debateElo: profile?.elo_rating || 1000,
+            wins: profile?.debate_wins || 0,
+            losses: profile?.debate_losses || 0,
+            draws: profile?.debate_draws || 0,
+            streak: 0
+          }
+        });
+        setArticles(userArticles);
+
+        // Fetch user's async debate posts
+        const userDebatePosts = (await getUserDebatePosts(profile?.username || finalUserId)) as DashboardDebatePost[];
+        if (!mounted) return;
+        setDebatePosts(userDebatePosts);
+
+        // Fetch notifications only for own profile
+        if (ownProfile) {
+          const { data: notifs } = await supabase
+            .from('notifications')
+            .select('*')
+            .eq('user_id', finalUserId)
+            .order('created_at', { ascending: false })
+            .limit(50);
+          if (mounted) {
+            setNotifications((notifs as Notification[]) || []);
+          }
+        } else if (mounted) {
+          setNotifications([]);
+        }
+      } catch (err: unknown) {
+        console.error('Error loading dashboard data:', err);
+        if (mounted) {
+          setLoadError('載入個人儀表板資料失敗，請稍後再試');
+        }
+      } finally {
+        if (mounted) {
+          setIsLoading(false);
         }
       }
-      
-      if (!profile && targetUserId) {
-        // Handle case where specific user profile is not found
-        window.location.href = '/404';
-        return;
-      }
-
-      setIsOwnProfile(user ? (user.id === finalUserId) : false);
-
-      const userArticles = await getUserArticles(profile?.username || finalUserId);
-      
-      let totalViews = 0;
-      let totalLikes = 0;
-      userArticles.forEach((a: any) => {
-        totalViews += (a.views || 0);
-        totalLikes += (a.likes?.length || 0);
-      });
-
-      let userAvatarMeta = null;
-      if (finalUserId) {
-        userAvatarMeta = await getUserAvatarMetadata(finalUserId);
-      }
-      const avatarType = userAvatarMeta?.avatar_type || 'default';
-      const avatarValue = userAvatarMeta?.avatar_value || '';
-      const avatarUrl = userAvatarMeta?.avatar_url || '';
-
-      setUserData({
-        username: profile?.username,
-        name: profile?.username || profile?.display_name || currentUserEmail?.split('@')[0] || 'User',
-        role: profile?.is_official ? '官方帳號' : '一般帳號',
-        initial: (profile?.username || profile?.display_name || currentUserEmail || 'U')[0].toUpperCase(),
-        avatarType,
-        avatarValue,
-        avatarUrl,
-        hasGoogleAvatar: !!avatarUrl,
-        stats: {
-          articles: userArticles.length,
-          views: totalViews,
-          likes: totalLikes,
-          debateRank: getRankName(profile?.elo_rating || 1000),
-          debateElo: profile?.elo_rating || 1000,
-          wins: profile?.debate_wins || 0,
-          losses: profile?.debate_losses || 0,
-          draws: profile?.debate_draws || 0,
-          streak: 0
-        }
-      });
-      setArticles(userArticles);
-
-      // Fetch user's async debate posts
-      const userDebatePosts = await getUserDebatePosts(profile?.username || finalUserId);
-      setDebatePosts(userDebatePosts);
-
-      // Fetch notifications
-      const { data: notifs } = await supabase.from('notifications').select('*').eq('user_id', finalUserId).order('created_at', { ascending: false });
-      setNotifications(notifs || []);
-      
-      setIsLoading(false);
     }
     loadData();
-  }, []);
+    return () => {
+      mounted = false;
+    };
+  }, [targetUserId, router]);
 
   const handleDelete = async (id: string) => {
     if (!confirm('確定要刪除這篇文章嗎？')) return;
@@ -169,65 +248,72 @@ export default function DashboardPage() {
     setIsUpdatingAvatar(false);
   };
 
-  function getRankName(elo: number) {
-    if (elo > 1800) return '倚天答辯';
-    if (elo > 1600) return '無敵垃圾桶';
-    if (elo > 1400) return '主席的暫停';
-    if (elo > 1200) return '禿子的月亮';
-    return '拍桌有用嗎';
-  }
+  const handleMarkAllAsRead = async () => {
+    if (isMarkingRead) return;
+    setIsMarkingRead(true);
+    try {
+      const ok = await markAllAsRead();
+      if (ok) {
+        setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+      } else {
+        alert('標記已讀失敗，請稍後再試');
+      }
+    } finally {
+      setIsMarkingRead(false);
+    }
+  };
 
   if (isLoading) return <div className="min-h-screen flex items-center justify-center bg-background font-sans text-muted-foreground">載入中...</div>;
+  if (!userData) return <div className="min-h-screen flex items-center justify-center bg-background font-sans text-muted-foreground">{loadError || '無法載入使用者資料'}</div>;
 
   return (
-    <div className="flex min-h-screen bg-background font-sans">
+    <div className="flex flex-col lg:flex-row min-h-screen bg-background font-sans">
       {/* Sidebar (Desktop) */}
-      <aside className="hidden lg:flex w-64 fixed left-0 top-0 h-screen bg-background dark:bg-[#111111] border-r border-gray-200 dark:border-gray-800 flex-col py-6 px-4 z-50">
-        <div className="flex items-center gap-3 mb-10 px-2">
-          <Image src="/logo.png" alt="logo" width={40} height={40} className="rounded-full" />
-          <div className="flex flex-col">
-            <span className="font-black text-sm text-primary">數學無法黨</span>
-            <span className="text-[10px] font-bold text-muted-foreground">MATHEMATIC UNSTOPPABLE</span>
-          </div>
-        </div>
-        <nav className="flex flex-col gap-2">
+      <aside className="hidden lg:flex w-64 fixed left-0 top-[73px] h-[calc(100vh-73px)] overflow-y-auto bg-background dark:bg-[#111111] border-r border-gray-200 dark:border-gray-800 flex-col py-6 px-4 z-50">
+        <nav className="flex flex-col gap-2" aria-label="儀表板導覽">
           <button
+            type="button"
             onClick={() => setView('dashboard')}
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold ${view === 'dashboard' ? 'bg-primary text-white shadow-md shadow-primary/20' : 'text-muted-foreground hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold ${view === 'dashboard' ? 'bg-primary text-white dark:text-slate-950 shadow-md shadow-primary/20' : 'text-muted-foreground hover:bg-gray-100 dark:hover:bg-gray-800'}`}
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             總覽儀表板
           </button>
           {isOwnProfile && (
             <button
+              type="button"
               onClick={() => setView('notifications')}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold relative ${view === 'notifications' ? 'bg-primary text-white shadow-md shadow-primary/20' : 'text-muted-foreground hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold relative ${view === 'notifications' ? 'bg-primary text-white dark:text-slate-950 shadow-md shadow-primary/20' : 'text-muted-foreground hover:bg-gray-100 dark:hover:bg-gray-800'}`}
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
               通知中心
-              <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full"></span>
+              {unreadCount > 0 && (
+                <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full" aria-label={`有 ${unreadCount} 則未讀通知`}></span>
+              )}
             </button>
           )}
         </nav>
       </aside>
 
       {/* Mobile Header & Hamburger */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-background dark:bg-[#111111] border-b border-gray-200 dark:border-gray-800 z-40 flex items-center justify-between px-4">
-        <div className="flex items-center gap-2">
-          <Image src="/logo.png" alt="logo" width={32} height={32} />
-          <span className="font-black text-primary">數學無法黨</span>
-        </div>
-        <button onClick={() => setIsMobileSidebarOpen(true)} className="p-2 text-muted-foreground">
+      <div className="lg:hidden w-full h-12 bg-background dark:bg-[#111111] border-b border-gray-200 dark:border-gray-800 flex items-center justify-between px-4">
+        <span className="text-sm font-bold text-foreground">
+          {view === 'dashboard' ? '總覽儀表板' : '通知中心'}
+        </span>
+        <button type="button" onClick={() => setIsMobileSidebarOpen(true)} aria-label="開啟選單" className="min-w-[44px] min-h-[44px] flex items-center justify-center -mr-2 text-muted-foreground relative">
           <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
+          {isOwnProfile && unreadCount > 0 && (
+            <span className="absolute top-2.5 right-2.5 w-2 h-2 bg-red-500 rounded-full" aria-hidden="true"></span>
+          )}
         </button>
       </div>
 
       {/* Mobile Sidebar Overlay */}
       {isMobileSidebarOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
+        <div className="lg:hidden fixed inset-0 z-[110] flex">
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setIsMobileSidebarOpen(false)}></div>
-          <aside className="relative w-64 h-full h-[100dvh] bg-white/75 dark:bg-[#111111]/75 backdrop-blur-xl border-r border-gray-200/50 dark:border-gray-800/50 shadow-2xl flex flex-col py-6 px-4">
-            <button onClick={() => setIsMobileSidebarOpen(false)} className="absolute top-4 right-4 text-muted-foreground">
+          <aside role="dialog" aria-modal="true" aria-label="儀表板選單" className="relative w-64 h-[100dvh] overflow-y-auto bg-white/75 dark:bg-[#111111]/75 backdrop-blur-xl border-r border-gray-200/50 dark:border-gray-800/50 shadow-2xl flex flex-col py-6 px-4">
+            <button type="button" onClick={() => setIsMobileSidebarOpen(false)} aria-label="關閉選單" className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center text-muted-foreground">
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
             </button>
             <div className="flex items-center gap-3 mb-10 px-2 mt-4">
@@ -239,20 +325,24 @@ export default function DashboardPage() {
             </div>
             <nav className="flex flex-col gap-2">
               <button
+                type="button"
                 onClick={() => { setView('dashboard'); setIsMobileSidebarOpen(false); }}
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold ${view === 'dashboard' ? 'bg-primary text-white' : 'text-muted-foreground'}`}
+                className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold ${view === 'dashboard' ? 'bg-primary text-white dark:text-slate-950' : 'text-muted-foreground'}`}
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
                 總覽儀表板
               </button>
               {isOwnProfile && (
                 <button
+                  type="button"
                   onClick={() => { setView('notifications'); setIsMobileSidebarOpen(false); }}
-                  className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold relative ${view === 'notifications' ? 'bg-primary text-white' : 'text-muted-foreground'}`}
+                  className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-semibold relative ${view === 'notifications' ? 'bg-primary text-white dark:text-slate-950' : 'text-muted-foreground'}`}
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
                   通知中心
-                  <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full"></span>
+                  {unreadCount > 0 && (
+                    <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full" aria-label={`有 ${unreadCount} 則未讀通知`}></span>
+                  )}
                 </button>
               )}
             </nav>
@@ -261,13 +351,13 @@ export default function DashboardPage() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 lg:ml-64 pt-20 lg:pt-8 px-4 md:px-8 pb-12 max-w-7xl mx-auto w-full">
+      <div className="flex-1 min-w-0 lg:ml-64 pt-6 lg:pt-10 px-4 md:px-8 pb-12 max-w-7xl mx-auto w-full">
         {view === 'dashboard' ? (
           <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             {/* Header */}
             <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
-              <div>
-                <h1 className="text-3xl font-black text-foreground tracking-tight">
+              <div className="min-w-0 w-full sm:w-auto">
+                <h1 className="text-3xl font-black text-foreground tracking-tight break-words">
                   {isOwnProfile ? `歡迎回來，${userData.name}` : `${userData.name} 的個人主頁`}
                 </h1>
                 <p className="text-muted-foreground mt-2 text-sm">
@@ -316,23 +406,32 @@ export default function DashboardPage() {
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Left Column - Articles */}
-              <div className="lg:col-span-8 flex flex-col gap-6">
-                <div className="flex items-center bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-1.5 rounded-full w-max shadow-sm">
+              <div className="lg:col-span-8 min-w-0 flex flex-col gap-6">
+                <div role="tablist" aria-label="個人內容分類" className="flex items-center bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-1.5 rounded-full w-max max-w-full overflow-x-auto shadow-sm">
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'authored'}
                     onClick={() => setActiveTab('authored')}
-                    className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all ${activeTab === 'authored' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
+                    className={`flex items-center justify-center gap-2 px-4 sm:px-6 min-h-[44px] py-2 rounded-full text-sm font-bold whitespace-nowrap shrink-0 transition-all ${activeTab === 'authored' ? 'bg-primary text-white dark:text-slate-950 shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
                   >
                     發布文章
                   </button>
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'debates'}
                     onClick={() => setActiveTab('debates')}
-                    className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all ${activeTab === 'debates' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
+                    className={`flex items-center justify-center gap-2 px-4 sm:px-6 min-h-[44px] py-2 rounded-full text-sm font-bold whitespace-nowrap shrink-0 transition-all ${activeTab === 'debates' ? 'bg-primary text-white dark:text-slate-950 shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
                   >
                     辯論投稿
                   </button>
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'liked'}
                     onClick={() => setActiveTab('liked')}
-                    className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-all ${activeTab === 'liked' ? 'bg-primary text-white shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
+                    className={`flex items-center justify-center gap-2 px-4 sm:px-6 min-h-[44px] py-2 rounded-full text-sm font-bold whitespace-nowrap shrink-0 transition-all ${activeTab === 'liked' ? 'bg-primary text-white dark:text-slate-950 shadow-md' : 'text-muted-foreground hover:text-gray-900 dark:hover:text-white'}`}
                   >
                     按讚收藏
                   </button>
@@ -346,7 +445,7 @@ export default function DashboardPage() {
                         <p className="text-lg font-bold text-foreground mb-2">尚未發布任何文章</p>
                         <p className="text-sm text-muted-foreground mb-6">發表的文章將會顯示在此處。</p>
                         {isOwnProfile && (
-                          <Link href="/forum" className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors shadow-md shadow-primary/20">
+                          <Link href="/forum" className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white dark:text-slate-950 rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors shadow-md shadow-primary/20">
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
                             前往論壇
                           </Link>
@@ -354,23 +453,23 @@ export default function DashboardPage() {
                       </div>
                     ) : articles.map((article) => (
                       <div key={article.id} className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-6 rounded-3xl shadow-sm hover:shadow-md transition-shadow group">
-                        <div className="flex justify-between items-start mb-3">
+                        <div className="flex justify-between items-center gap-2 mb-3">
                           <span className="text-xs font-medium text-muted-foreground">{new Date(article.date).toLocaleDateString()}</span>
                           {isOwnProfile && (
-                            <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                              <Link href={`/forum/edit/${article.id}`} className="p-1.5 text-muted-foreground hover:text-primary bg-gray-50 dark:bg-gray-800 hover:bg-primary/10 rounded-full transition-colors">
+                            <div className="flex gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition-opacity shrink-0">
+                              <Link href={`/forum/edit/${article.id}`} aria-label="編輯文章" className="min-w-[44px] min-h-[44px] flex items-center justify-center text-muted-foreground hover:text-primary bg-gray-50 dark:bg-gray-800 hover:bg-primary/10 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                               </Link>
-                              <button onClick={() => handleDelete(article.id)} className="p-1.5 text-muted-foreground hover:text-red-600 bg-gray-50 dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-full transition-colors">
+                              <button type="button" onClick={() => handleDelete(article.id)} aria-label="刪除文章" className="min-w-[44px] min-h-[44px] flex items-center justify-center text-muted-foreground hover:text-red-600 bg-gray-50 dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                               </button>
                             </div>
                           )}
                         </div>
-                        <h3 className="text-xl font-bold text-foreground mb-2 group-hover:text-primary transition-colors">
+                        <h3 className="text-xl font-bold text-foreground mb-2 group-hover:text-primary transition-colors break-words">
                           <Link href={`/forum/${article.id}`}>{article.title}</Link>
                         </h3>
-                        <p className="text-sm text-muted-foreground mb-6 line-clamp-2">
+                        <p className="text-sm text-muted-foreground mb-6 line-clamp-2 break-words">
                           {article.ai_summary || (article.content ? article.content.replace(/<[^>]*>?/gm, '').substring(0, 100) + '...' : '')}
                         </p>
                         
@@ -390,7 +489,7 @@ export default function DashboardPage() {
                         <p className="text-lg font-bold text-foreground mb-2">尚未參與任何非同步辯論</p>
                         <p className="text-sm text-muted-foreground mb-6">在文章下方的辯論區發表觀點後將會顯示在此處。</p>
                         {isOwnProfile && (
-                          <Link href="/forum" className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors shadow-md shadow-primary/20">
+                          <Link href="/forum" className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white dark:text-slate-950 rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors shadow-md shadow-primary/20">
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" /></svg>
                             前往論壇
                           </Link>
@@ -411,13 +510,13 @@ export default function DashboardPage() {
                               <span className="text-xs text-muted-foreground">· {new Date(post.created_at).toLocaleDateString()}</span>
                             </div>
                           </div>
-                          <h3 className="text-xl font-bold text-foreground mb-2 group-hover:text-primary transition-colors">{post.title}</h3>
-                          <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
+                          <h3 className="text-xl font-bold text-foreground mb-2 group-hover:text-primary transition-colors break-words">{post.title}</h3>
+                          <p className="text-sm text-muted-foreground mb-4 line-clamp-2 break-words">
                             {post.content ? post.content.replace(/<[^>]*>?/gm, '').substring(0, 120) + '...' : ''}
                           </p>
-                          <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span className="font-medium">來自文章：{post.article_title}</span>
-                            <span className="flex items-center gap-1.5 font-semibold text-primary">
+                          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                            <span className="font-medium min-w-0 truncate">來自文章：{post.article_title}</span>
+                            <span className="flex items-center gap-1.5 font-semibold text-primary shrink-0">
                               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" /></svg>
                               {Array.isArray(post.liked_by_users) ? post.liked_by_users.length : 0}
                             </span>
@@ -438,7 +537,7 @@ export default function DashboardPage() {
               </div>
 
               {/* Right Column - Profile */}
-              <div className="lg:col-span-4 flex flex-col gap-6">
+              <div className="lg:col-span-4 min-w-0 flex flex-col gap-6">
                 <div className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 p-8 rounded-3xl shadow-sm text-center">
                   <div className="w-24 h-24 bg-gradient-to-br from-primary to-secondary text-white rounded-full flex items-center justify-center text-4xl font-black shadow-lg mx-auto mb-5 relative group overflow-hidden">
                     {userData.avatarType === 'google' && userData.avatarUrl ? (
@@ -452,18 +551,20 @@ export default function DashboardPage() {
                     )}
                     {isOwnProfile && (
                       <button 
+                        type="button"
                         onClick={() => {
                           setEditAvatarType(userData.avatarType || 'default');
                           setEditAvatarValue(userData.avatarValue || '');
                           setIsEditAvatarModalOpen(true);
                         }}
-                        className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10"
+                        aria-label="編輯頭像"
+                        className="absolute inset-0 bg-black/40 md:bg-black/50 text-white flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-opacity z-10"
                       >
                         <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                       </button>
                     )}
                   </div>
-                  <h2 className="text-2xl font-black text-foreground mb-2">{userData.name}</h2>
+                  <h2 className="text-2xl font-black text-foreground mb-2 break-words">{userData.name}</h2>
                   <span className="inline-block px-3 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 text-xs font-bold rounded-full tracking-wide mb-4">{userData.role}</span>
                   
                   <div className="flex flex-col items-center gap-1 mb-6">
@@ -484,12 +585,12 @@ export default function DashboardPage() {
 
                   <div className="pt-6 border-t border-gray-200 dark:border-gray-800 flex flex-col gap-3">
                     {isOwnProfile && (
-                      <Link href="/forum/create" className="w-full bg-primary text-white rounded-xl py-3 text-sm font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-colors flex justify-center items-center gap-2">
+                      <Link href="/forum/edit" className="w-full bg-primary text-white dark:text-slate-950 rounded-xl py-3 text-sm font-bold shadow-md shadow-primary/20 hover:bg-primary/90 transition-colors flex justify-center items-center gap-2">
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                         撰寫文章
                       </Link>
                     )}
-                    <button onClick={handleShare} className="w-full bg-background dark:bg-[#111111] text-foreground border border-gray-200 dark:border-gray-800 rounded-full py-3 text-sm font-bold hover:bg-muted dark:hover:bg-gray-800 transition-colors flex justify-center items-center gap-2">
+                    <button type="button" onClick={handleShare} className="w-full bg-background dark:bg-[#111111] text-foreground border border-gray-200 dark:border-gray-800 rounded-full py-3 text-sm font-bold hover:bg-muted dark:hover:bg-gray-800 transition-colors flex justify-center items-center gap-2">
                       <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-5.368m0 5.368l5.657 5.657m-5.657-5.657l5.657-5.657m0 11.314a3 3 0 105.368-5.368m-5.368 5.368l-5.657-5.657m5.657-5.657a3 3 0 105.368 5.368" /></svg>
                       分享主頁
                     </button>
@@ -508,9 +609,14 @@ export default function DashboardPage() {
                 </h1>
                 <p className="text-muted-foreground mt-2 text-sm">您的最新互動通知。</p>
               </div>
-              <button className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 text-foreground hover:bg-muted dark:hover:bg-gray-800 transition-colors px-4 py-2 rounded-full text-sm font-bold flex items-center gap-2 shadow-sm">
+              <button
+                type="button"
+                onClick={handleMarkAllAsRead}
+                disabled={isMarkingRead}
+                className="bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 text-foreground hover:bg-muted dark:hover:bg-gray-800 transition-colors px-4 py-2 min-h-[44px] rounded-full text-sm font-bold flex items-center gap-2 shadow-sm disabled:opacity-50"
+              >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-                全部標為已讀
+                {isMarkingRead ? '處理中...' : '全部標為已讀'}
               </button>
             </header>
 
@@ -539,13 +645,13 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
-      </main>
+      </div>
 
       {/* Edit Avatar Modal */}
       {isEditAvatarModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-background dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl animate-in fade-in zoom-in-95 duration-200">
-            <h3 className="text-xl font-black text-foreground mb-4">編輯頭像</h3>
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-avatar-modal-title" className="bg-background dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-3xl p-5 sm:p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+            <h3 id="edit-avatar-modal-title" className="text-xl font-black text-foreground mb-4">編輯頭像</h3>
             
             <div className="space-y-4">
               <label className="flex items-center gap-3 p-3 border border-gray-200 dark:border-zinc-800 rounded-xl cursor-pointer hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors">
@@ -555,7 +661,7 @@ export default function DashboardPage() {
               
               <label className="flex items-center gap-3 p-3 border border-gray-200 dark:border-zinc-800 rounded-xl cursor-pointer hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors">
                 <input type="radio" name="avatarType" value="character" checked={editAvatarType === 'character' || editAvatarType === 'emoji'} onChange={() => setEditAvatarType('character')} className="text-primary focus:ring-primary" />
-                <div className="flex-1 flex items-center gap-3">
+                <div className="flex-1 min-w-0 flex flex-wrap items-center gap-3">
                   <span className="font-semibold whitespace-nowrap">單一字元 / Emoji</span>
                   {(editAvatarType === 'character' || editAvatarType === 'emoji') && (
                     <input 
@@ -563,7 +669,7 @@ export default function DashboardPage() {
                       value={editAvatarType === 'character' || editAvatarType === 'emoji' ? editAvatarValue : ''}
                       onChange={(e) => setEditAvatarValue(e.target.value)}
                       placeholder="中 或 😎"
-                      className="w-24 px-2 py-1 text-center border border-gray-300 dark:border-zinc-700 rounded-md bg-transparent"
+                      className="w-24 px-2 py-1.5 min-h-[44px] text-base sm:text-sm text-center border border-gray-300 dark:border-zinc-700 rounded-md bg-transparent"
                     />
                   )}
                 </div>
@@ -584,15 +690,17 @@ export default function DashboardPage() {
             
             <div className="mt-6 flex justify-end gap-3">
               <button 
+                type="button"
                 onClick={() => setIsEditAvatarModalOpen(false)}
-                className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
+                className="px-4 py-2 min-h-[44px] text-sm font-bold text-muted-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
                 disabled={isUpdatingAvatar}
               >
                 取消
               </button>
               <button 
+                type="button"
                 onClick={handleSaveAvatar}
-                className="px-4 py-2 text-sm font-bold bg-primary text-white hover:bg-primary/90 rounded-xl transition-colors flex items-center gap-2"
+                className="px-4 py-2 min-h-[44px] text-sm font-bold bg-primary text-white dark:text-slate-950 hover:bg-primary/90 rounded-xl transition-colors flex items-center gap-2"
                 disabled={isUpdatingAvatar}
               >
                 {isUpdatingAvatar ? '儲存中...' : '儲存'}

@@ -32,7 +32,7 @@ export function ArticleCard({ article }: ArticleCardProps) {
   const snippet = plainText.substring(0, 150) + (plainText.length > 150 ? '...' : '');
 
   return (
-    <Link href={`/forum/${article.id}`} className="block outline-none">
+    <Link href={`/forum/${article.id}`} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
       <motion.div 
         whileHover={{ y: -4, scale: 1.01 }}
         whileTap={{ scale: 0.98 }}
@@ -40,15 +40,15 @@ export function ArticleCard({ article }: ArticleCardProps) {
         className="bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-lg p-5 shadow-sm hover:shadow-lg"
       >
         
-        <div className="flex justify-between items-start mb-2">
-          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-            {article.pinned && <Pin className="w-5 h-5 text-red-500 fill-current" />}
-            {article.title}
+        <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
+          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2 min-w-0 flex-1 break-words">
+            {article.pinned && <Pin className="w-5 h-5 text-red-500 fill-current shrink-0" />}
+            <span className="min-w-0 break-words">{article.title}</span>
           </h2>
-          <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">{dateText}</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0">{dateText}</span>
         </div>
         
-        <p className="text-gray-600 dark:text-gray-300 text-sm mb-4 line-clamp-3">
+        <p className="text-gray-600 dark:text-gray-300 text-sm mb-4 line-clamp-3 break-words">
           {snippet}
         </p>
 

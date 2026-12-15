@@ -1,3 +1,11 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
 export interface CommentReply {
   id: string;
   author: string;
@@ -18,7 +26,7 @@ export interface Comment {
 export interface PollOption {
   id: number;
   text: string;
-  votes: string[]; // array of user_ids who voted for this
+  votes: string[]; // array of user_ids or usernames who voted for this
 }
 
 export interface Poll {
@@ -30,12 +38,25 @@ export interface NewsQuote {
   url?: string;
   source?: string;
   summary?: string;
-  [key: string]: any;
+  snippet?: string;
+  [key: string]: unknown;
 }
 
 export interface AsyncDebate {
   title: string;
   background: string;
+  bg_image?: string;
+}
+
+export interface PublicProfile {
+  user_id: string;
+  username: string;
+  display_name?: string | null;
+  is_official?: boolean;
+  elo_rating?: number;
+  debate_wins?: number;
+  debate_losses?: number;
+  debate_draws?: number;
 }
 
 export interface AsyncDebatePost {
@@ -49,7 +70,7 @@ export interface AsyncDebatePost {
   liked_by_users: string[];
   created_at: string;
   updated_at: string;
-  author_profile?: UserProfile;
+  author_profile?: PublicProfile | null;
   replies?: AsyncDebatePost[];
 }
 
@@ -62,7 +83,7 @@ export interface Article {
   yt_id?: string | null;
   ai_summary: string;
   date: string; // "YYYY-MM-DD" or ISO string
-  likes: string[]; // array of user_ids
+  likes: string[]; // array of user_ids or usernames
   comments: Comment[];
   views: number;
   pinned: boolean;
@@ -94,25 +115,42 @@ export interface Notification {
 
 // --- Debate System Types ---
 
+export interface DebateJudgeScores {
+  pro?: Record<string, number | string>;
+  con?: Record<string, number | string>;
+  _model?: string;
+  [key: string]: unknown;
+}
+
+export interface DebateJudgeResult {
+  winner: 'pro' | 'con' | 'tie';
+  reasoning: string | null;
+  scores: DebateJudgeScores | null;
+  model?: string;
+}
+
 export interface DebateRoom {
   id: string;
   created_at?: string;
   topic_id?: string | null;
-  title: string;
-  description?: string | null;
-  pro_user_id: string;
+  custom_topic_title?: string | null;
+  custom_topic_description?: string | null;
+  visibility: 'public' | 'private';
+  pro_user_id: string | null;
   con_user_id: string | null;
-  status: 'waiting' | 'active' | 'completed' | 'cancelled';
+  status: 'waiting' | 'active' | 'completed' | 'judged' | 'cancelled';
+  phase: 'opening' | 'cross_exam' | 'closing';
   current_turn: 'pro' | 'con' | null;
   turn_end_at: string | null;
-  phase: 'opening' | 'cross_exam' | 'closing';
   winner: 'pro' | 'con' | 'tie' | null;
-  visibility: 'public' | 'private';
+  // Optional compatibility / server-derived fields
+  title?: string;
+  description?: string | null;
   invite_code?: string | null;
-  spectator_pro_votes: number;
-  spectator_con_votes: number;
+  spectator_pro_votes?: number;
+  spectator_con_votes?: number;
   questioner?: 'pro' | 'con' | null;
-  judge_result?: any | null;
+  judge_result?: DebateJudgeResult | null;
   pro_stance_label?: string;
   con_stance_label?: string;
 }
@@ -121,9 +159,22 @@ export interface DebateMessage {
   id: number;
   created_at?: string;
   room_id: string;
+  sender_id?: string | null;
   role: 'pro' | 'con' | 'system';
-  user_id?: string | null;
   content: string;
+  user_id?: string | null;
+}
+
+export interface DebateJudgment {
+  id?: string;
+  room_id: string;
+  winner: 'pro' | 'con' | 'tie' | null;
+  ai_scores: DebateJudgeScores | Json | null;
+  ai_reasoning: string | null;
+  spectator_pro_votes: number;
+  spectator_con_votes: number;
+  spectator_winner: 'pro' | 'con' | 'tie' | null;
+  judged_at?: string;
 }
 
 export interface MatchmakingQueueEntry {
@@ -140,14 +191,15 @@ export interface MatchmakingQueueEntry {
 export interface UserProfile {
   user_id: string;
   username: string;
-  display_name?: string;
-  email?: string;
+  display_name?: string | null;
+  email?: string | null;
   is_official?: boolean;
   role?: string;
   elo_rating?: number;
   debate_wins?: number;
   debate_losses?: number;
   debate_draws?: number;
+  created_at?: string;
 }
 
 // Database schema typing for Supabase client
@@ -159,9 +211,22 @@ export interface Database {
         Insert: Omit<Article, 'id'> & { id?: string };
         Update: Partial<Article>;
       };
+      async_debate_posts: {
+        Row: AsyncDebatePost;
+        Insert: Omit<AsyncDebatePost, 'id' | 'created_at' | 'updated_at' | 'author_profile' | 'replies'> & {
+          id?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Omit<AsyncDebatePost, 'author_profile' | 'replies'>>;
+      };
       notifications: {
         Row: Notification;
-        Insert: Omit<Notification, 'id' | 'created_at' | 'read'> & { id?: string, created_at?: string, read?: boolean };
+        Insert: Omit<Notification, 'id' | 'created_at' | 'read'> & {
+          id?: string;
+          created_at?: string;
+          read?: boolean;
+        };
         Update: Partial<Notification>;
       };
       debate_rooms: {
@@ -174,6 +239,14 @@ export interface Database {
         Insert: Omit<DebateMessage, 'id'> & { id?: number };
         Update: Partial<DebateMessage>;
       };
+      debate_judgments: {
+        Row: DebateJudgment;
+        Insert: Omit<DebateJudgment, 'id' | 'judged_at'> & {
+          id?: string;
+          judged_at?: string;
+        };
+        Update: Partial<DebateJudgment>;
+      };
       matchmaking_queue: {
         Row: MatchmakingQueueEntry;
         Insert: Omit<MatchmakingQueueEntry, 'id'> & { id?: string };
@@ -183,6 +256,11 @@ export interface Database {
         Row: UserProfile;
         Insert: UserProfile;
         Update: Partial<UserProfile>;
+      };
+    };
+    Views: {
+      public_profiles: {
+        Row: PublicProfile;
       };
     };
   };

@@ -37,11 +37,11 @@ export default function DebateSpectatePage() {
   };
 
   return (
-    <div className="pt-20 md:pt-28 pb-8 md:pb-20 px-3 md:px-6 max-w-4xl mx-auto min-h-screen bg-gray-50 dark:bg-black font-sans">
+    <div className="pt-8 md:pt-12 pb-12 md:pb-20 px-3 md:px-6 max-w-4xl mx-auto min-h-[calc(100dvh-73px)] bg-gray-50 dark:bg-black font-sans">
       <div className="mb-6 md:mb-8">
         <div className="flex items-center gap-3 mb-4">
-          <Link href="/debate" className="text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors flex items-center gap-1 font-bold">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+          <Link href="/debate" aria-label="返回大廳" className="text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors inline-flex items-center gap-1.5 font-bold min-w-[44px] min-h-[44px] px-2 -ml-2">
+            <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
             <span className="hidden sm:inline">返回大廳</span>
           </Link>
         </div>
@@ -102,17 +102,17 @@ export default function DebateSpectatePage() {
                         進行中
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 md:gap-3 text-sm">
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-black">正</div>
-                        <span className="font-bold text-gray-900 dark:text-white truncate max-w-[120px] md:max-w-none">{room.proUser}</span>
-                        <span className="text-xs text-gray-500 hidden md:inline font-bold">（正方）</span>
+                    <div className="flex items-center gap-2 md:gap-3 text-sm min-w-0 max-w-full">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
+                        <div className="w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-black shrink-0">正</div>
+                        <span className="font-bold text-gray-900 dark:text-white truncate min-w-0">{room.proUser}</span>
+                        <span className="text-xs text-gray-500 hidden md:inline font-bold shrink-0">（正方）</span>
                       </div>
-                      <span className="text-gray-300 dark:text-zinc-700 font-black uppercase tracking-widest text-xs md:text-sm">vs</span>
-                      <div className="flex items-center gap-1.5">
-                        <div className="w-6 h-6 rounded-full bg-gray-600 flex items-center justify-center text-white text-xs font-black">反</div>
-                        <span className="font-bold text-gray-900 dark:text-white truncate max-w-[120px] md:max-w-none">{room.conUser}</span>
-                        <span className="text-xs text-gray-500 hidden md:inline font-bold">（反方）</span>
+                      <span className="text-gray-300 dark:text-zinc-700 font-black uppercase tracking-widest text-xs md:text-sm shrink-0">vs</span>
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
+                        <div className="w-6 h-6 rounded-full bg-gray-600 flex items-center justify-center text-white text-xs font-black shrink-0">反</div>
+                        <span className="font-bold text-gray-900 dark:text-white truncate min-w-0">{room.conUser}</span>
+                        <span className="text-xs text-gray-500 hidden md:inline font-bold shrink-0">（反方）</span>
                       </div>
                     </div>
                   </div>
@@ -132,7 +132,7 @@ export default function DebateSpectatePage() {
           <div className="text-center py-12 md:py-16">
             <svg className="w-12 h-12 text-gray-300 dark:text-zinc-700 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
             <p className="text-gray-500 dark:text-gray-400 text-sm font-bold">目前沒有進行中的辯論</p>
-            <Link href="/debate" className="mt-6 inline-flex bg-primary hover:bg-secondary text-white font-bold py-2.5 px-6 rounded-full transition-colors shadow-sm">
+            <Link href="/debate" className="mt-6 inline-flex items-center min-h-[44px] bg-primary hover:bg-secondary text-white font-bold py-2.5 px-6 rounded-full transition-colors shadow-sm">
               前往配對大廳
             </Link>
           </div>

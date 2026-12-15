@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useState, useEffect } from 'react';
+import { use, useState, useEffect, useCallback } from 'react';
 import {
   Users, Clock, CheckCircle2, ThumbsUp, MessageCircle,
   XCircle, Plus, X, Trash2
@@ -37,18 +37,45 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
     });
   }, []);
 
-  const fetchData = async () => {
-    const [fetchedArticle, fetchedPosts] = await Promise.all([
-      getArticle(id),
-      getAsyncDebatePosts(id)
-    ]);
-    setArticle(fetchedArticle);
-    setPosts(fetchedPosts);
-    setLoading(false);
-  };
+  const fetchData = useCallback(async () => {
+    try {
+      const [fetchedArticle, fetchedPosts] = await Promise.all([
+        getArticle(id),
+        getAsyncDebatePosts(id)
+      ]);
+      setArticle(fetchedArticle);
+      setPosts(fetchedPosts);
+    } catch (err) {
+      console.error('Failed to fetch async debate:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
 
   useEffect(() => {
-    fetchData();
+    let cancelled = false;
+    async function loadInitial() {
+      try {
+        const [fetchedArticle, fetchedPosts] = await Promise.all([
+          getArticle(id),
+          getAsyncDebatePosts(id)
+        ]);
+        if (!cancelled) {
+          setArticle(fetchedArticle);
+          setPosts(fetchedPosts);
+        }
+      } catch (err) {
+        console.error('Failed to load async debate:', err);
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+    loadInitial();
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   const handleCreatePost = async () => {
@@ -121,37 +148,38 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
     const postReplies = posts.filter(p => p.parent_post_id === post.id).sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
 
     return (
-      <div key={post.id} className="space-y-4">
-        <article className={`bg-white border border-gray-200 rounded-[2rem] p-8 space-y-4 hover:border-${isPro ? 'success' : 'error'}/30 transition-colors group relative`}>
+      <div key={post.id} className="space-y-4 min-w-0">
+        <article className={`bg-white border border-gray-200 rounded-[2rem] p-5 sm:p-8 space-y-4 hover:border-${isPro ? 'success' : 'error'}/30 transition-colors group relative min-w-0`}>
           {isAuthor && (
             <button
               onClick={() => handleDelete(post.id)}
-              className="absolute top-6 right-6 text-gray-400 hover:text-error transition-colors"
+              aria-label="刪除論述"
+              className="absolute top-3 right-3 sm:top-5 sm:right-5 min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-error transition-colors rounded-full"
               title="刪除"
             >
               <Trash2 className="w-5 h-5" />
             </button>
           )}
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-sm font-bold text-gray-500">
+          <div className="flex items-center gap-3 pr-10 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-sm font-bold text-gray-500 shrink-0">
               {(post.author_profile?.display_name || post.author_profile?.username || 'U')[0].toUpperCase()}
             </div>
-            <div>
-              <p className="text-sm font-bold">{post.author_profile?.display_name || post.author_profile?.username || '匿名用戶'}</p>
+            <div className="min-w-0">
+              <p className="text-sm font-bold truncate">{post.author_profile?.display_name || post.author_profile?.username || '匿名用戶'}</p>
               <p className="text-[10px] text-muted-foreground">{new Date(post.created_at).toLocaleString()}</p>
             </div>
           </div>
-          <h3 className={`text-xl font-semibold leading-snug group-hover:text-${isPro ? 'success' : 'error'} transition-colors`}>
+          <h3 className={`text-xl font-semibold leading-snug break-words group-hover:text-${isPro ? 'success' : 'error'} transition-colors`}>
             {post.title}
           </h3>
-          <p className="text-muted-foreground text-sm leading-relaxed whitespace-pre-wrap">
+          <p className="text-muted-foreground text-sm leading-relaxed whitespace-pre-wrap break-words">
             {post.content}
           </p>
-          <div className="pt-4 flex items-center justify-between border-t border-gray-200">
-            <div className="flex gap-4">
+          <div className="pt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-200">
+            <div className="flex gap-2 sm:gap-4">
               <button
                 onClick={() => handleLike(post.id)}
-                className={`flex items-center gap-1.5 text-xs font-bold transition-colors ${hasLiked ? (isPro ? 'text-success' : 'text-error') : 'text-muted-foreground hover:text-primary'}`}
+                className={`flex items-center gap-1.5 text-xs font-bold min-h-[44px] px-2 -ml-2 transition-colors ${hasLiked ? (isPro ? 'text-success' : 'text-error') : 'text-muted-foreground hover:text-primary'}`}
               >
                 <ThumbsUp className={`w-4 h-4 ${hasLiked ? 'fill-current' : ''}`} /> {(post.liked_by_users || []).length}
               </button>
@@ -162,51 +190,52 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                   setNewTitle(`回覆: ${post.title}`);
                   setIsModalOpen(true);
                 }}
-                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary min-h-[44px] px-2 transition-colors"
               >
                 <MessageCircle className="w-4 h-4" /> 回覆 ({postReplies.length})
               </button>
             </div>
-            <Link href={`/forum/${article.id}`} className={`text-xs font-bold text-${isPro ? 'success' : 'error'}`}>檢視文章</Link>
+            <Link href={`/forum/${article.id}`} className={`text-xs font-bold min-h-[44px] inline-flex items-center px-1 text-${isPro ? 'success' : 'error'}`}>檢視文章</Link>
           </div>
         </article>
 
         {/* Render Replies */}
         {postReplies.length > 0 && (
-          <div className="pl-6 md:pl-10 space-y-4 border-l-2 border-gray-100 ml-4 mt-2">
+          <div className="pl-3 ml-2 sm:pl-6 md:pl-10 sm:ml-4 space-y-4 border-l-2 border-gray-100 mt-2">
             {postReplies.map(reply => {
               const isReplyAuthor = currentUserId === reply.user_id;
               const hasReplyLiked = currentUserId && (reply.liked_by_users || []).includes(currentUserId);
               return (
-                <article key={reply.id} className={`bg-gray-50 border border-gray-100 rounded-2xl p-5 space-y-3 relative group`}>
+                <article key={reply.id} className={`bg-gray-50 border border-gray-100 rounded-2xl p-4 sm:p-5 space-y-3 relative group min-w-0`}>
                   {isReplyAuthor && (
                     <button
                       onClick={() => handleDelete(reply.id)}
-                      className="absolute top-4 right-4 text-gray-400 hover:text-error transition-colors"
+                      aria-label="刪除回覆"
+                      className="absolute top-2 right-2 sm:top-3 sm:right-3 min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-error transition-colors rounded-full"
                       title="刪除"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
                   )}
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-500">
+                  <div className="flex items-center gap-2 pr-10 min-w-0">
+                    <div className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-500 shrink-0">
                       {(reply.author_profile?.display_name || reply.author_profile?.username || 'U')[0].toUpperCase()}
                     </div>
-                    <div>
-                      <p className="text-xs font-bold">{reply.author_profile?.display_name || reply.author_profile?.username || '匿名用戶'}</p>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold truncate">{reply.author_profile?.display_name || reply.author_profile?.username || '匿名用戶'}</p>
                       <p className="text-[10px] text-muted-foreground">{new Date(reply.created_at).toLocaleString()}</p>
                     </div>
                   </div>
-                  <h4 className="text-sm font-semibold">{reply.title}</h4>
-                  <p className="text-muted-foreground text-xs leading-relaxed whitespace-pre-wrap">
+                  <h4 className="text-sm font-semibold break-words">{reply.title}</h4>
+                  <p className="text-muted-foreground text-xs leading-relaxed whitespace-pre-wrap break-words">
                     {reply.content}
                   </p>
-                  <div className="pt-3 flex items-center justify-between border-t border-gray-200">
+                  <div className="pt-2 flex items-center justify-between border-t border-gray-200">
                     <button
                       onClick={() => handleLike(reply.id)}
-                      className={`flex items-center gap-1.5 text-xs font-bold transition-colors ${hasReplyLiked ? (isPro ? 'text-success' : 'text-error') : 'text-muted-foreground hover:text-primary'}`}
+                      className={`flex items-center gap-1.5 text-xs font-bold min-h-[44px] px-2 -ml-2 transition-colors ${hasReplyLiked ? (isPro ? 'text-success' : 'text-error') : 'text-muted-foreground hover:text-primary'}`}
                     >
-                      <ThumbsUp className={`w-3 h-3 ${hasReplyLiked ? 'fill-current' : ''}`} /> {(reply.liked_by_users || []).length}
+                      <ThumbsUp className={`w-3.5 h-3.5 ${hasReplyLiked ? 'fill-current' : ''}`} /> {(reply.liked_by_users || []).length}
                     </button>
                   </div>
                 </article>
@@ -219,56 +248,66 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
   };
 
   return (
-    <div className="flex-grow w-full max-w-7xl mx-auto px-6 md:px-12 py-16 relative">
-      <Link href="/debate" className="inline-block mb-8 text-sm font-bold text-muted-foreground hover:text-primary transition-colors">
+    <div className="flex-grow w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 pt-8 pb-32 lg:py-16 relative">
+      <Link href="/debate" className="inline-flex items-center min-h-[44px] mb-6 text-sm font-bold text-muted-foreground hover:text-primary transition-colors">
         &larr; 返回大廳
       </Link>
 
       {/* Debate Hero Header */}
-      <div className="mb-16">
-        <div className="flex items-center gap-3 mb-6">
+      <div className="mb-12 md:mb-16">
+        <div className="flex items-center gap-3 mb-4 sm:mb-6">
           <div className="px-3 py-1 bg-primary/10 text-primary text-[10px] font-bold uppercase tracking-widest rounded-full border border-primary/20">
             非同步辯論
           </div>
           <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-[0.3em]">/ ASYNC SESSION</span>
         </div>
 
-        <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold tracking-tighter leading-tight font-display mb-6">
+        <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tighter leading-tight font-display mb-4 sm:mb-6 break-words">
           {article.async_debate.title}
         </h1>
 
         {article.async_debate.background && (
-          <p className="text-lg text-muted-foreground mb-8 max-w-3xl leading-relaxed">
+          <p className="text-base sm:text-lg text-muted-foreground mb-8 max-w-3xl leading-relaxed break-words">
             {article.async_debate.background}
           </p>
         )}
 
         {/* Voting Progress Bar */}
-        <div className="w-full h-12 bg-card-bg rounded-2xl border border-gray-200 overflow-hidden relative flex mb-6">
-          <div className={`h-full bg-success/20 flex items-center px-6 transition-all duration-1000`} style={{ width: `${proPercent}%` }}>
-            <span className="text-success font-bold">支持 ({proPercent}%)</span>
+        <div className="mb-6">
+          <div className="flex items-center justify-between text-xs sm:text-sm font-bold mb-2 gap-2">
+            <span className="text-success whitespace-nowrap">支持 ({proPercent}%)</span>
+            <span className="text-error whitespace-nowrap">反對 ({conPercent}%)</span>
           </div>
-          <div className={`h-full bg-error/20 flex items-center justify-end px-6 transition-all duration-1000`} style={{ width: `${conPercent}%` }}>
-            <span className="text-error font-bold">反對 ({conPercent}%)</span>
+          <div className="w-full h-5 sm:h-10 bg-card-bg rounded-2xl border border-gray-200 overflow-hidden relative flex">
+            <div className="h-full bg-success/20 flex items-center px-2 sm:px-4 transition-all duration-1000 overflow-hidden" style={{ width: `${proPercent}%` }}>
+              {proPercent >= 22 && (
+                <span className="hidden sm:inline text-success text-xs font-bold whitespace-nowrap">支持 ({proPercent}%)</span>
+              )}
+            </div>
+            <div className="h-full bg-error/20 flex items-center justify-end px-2 sm:px-4 transition-all duration-1000 overflow-hidden" style={{ width: `${conPercent}%` }}>
+              {conPercent >= 22 && (
+                <span className="hidden sm:inline text-error text-xs font-bold whitespace-nowrap">反對 ({conPercent}%)</span>
+              )}
+            </div>
+            <div className="absolute top-0 w-px h-full bg-border z-10 transition-all duration-1000" style={{ left: `${proPercent}%` }}></div>
           </div>
-          <div className="absolute top-0 w-px h-full bg-border z-10 transition-all duration-1000" style={{ left: `${proPercent}%` }}></div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 text-sm text-muted-foreground">
-          <div className="flex items-center gap-6">
-            <span className="flex items-center gap-2"><Users className="text-primary w-4 h-4" /> {article.views} 位瀏覽者</span>
-            <span className="flex items-center gap-2"><Clock className="text-primary w-4 h-4" /> 進行中</span>
+          <div className="flex items-center gap-4 sm:gap-6 flex-wrap">
+            <span className="flex items-center gap-2"><Users className="text-primary w-4 h-4 shrink-0" /> {article.views} 位瀏覽者</span>
+            <span className="flex items-center gap-2"><Clock className="text-primary w-4 h-4 shrink-0" /> 進行中</span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
             <button
               onClick={() => { setNewStance('pro'); setIsModalOpen(true); }}
-              className="px-6 py-2 bg-success text-white rounded-full font-bold hover:scale-105 transition-transform"
+              className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-6 py-2.5 bg-success text-white rounded-full font-bold hover:scale-105 transition-transform whitespace-nowrap"
             >
               撰寫支持論述
             </button>
             <button
               onClick={() => { setNewStance('con'); setIsModalOpen(true); }}
-              className="px-6 py-2 bg-error text-white rounded-full font-bold hover:scale-105 transition-transform"
+              className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-6 py-2.5 bg-error text-white rounded-full font-bold hover:scale-105 transition-transform whitespace-nowrap"
             >
               撰寫反對論述
             </button>
@@ -318,15 +357,17 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
       </div>
 
       {/* Floating Action Button for Mobile */}
-      <div className="fixed bottom-8 right-8 z-[60] lg:hidden flex flex-col gap-3">
+      <div className="fixed bottom-6 right-5 z-[60] lg:hidden flex flex-col gap-3">
         <button
           onClick={() => { setNewStance('pro'); setIsModalOpen(true); }}
+          aria-label="撰寫支持論述"
           className="w-14 h-14 bg-success text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
         >
           <ThumbsUp className="w-6 h-6" />
         </button>
         <button
           onClick={() => { setNewStance('con'); setIsModalOpen(true); }}
+          aria-label="撰寫反對論述"
           className="w-14 h-14 bg-error text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
         >
           <XCircle className="w-6 h-6" />
@@ -335,8 +376,8 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
 
       {/* Write Post Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-[2rem] shadow-2xl max-w-2xl w-full p-8 border border-gray-200 relative animate-in fade-in zoom-in duration-300">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-[2rem] shadow-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 relative animate-in fade-in zoom-in duration-300">
             <button
               onClick={() => {
                 setIsModalOpen(false);
@@ -344,13 +385,14 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                 setNewTitle('');
                 setNewContent('');
               }}
-              className="absolute top-6 right-6 text-gray-400 hover:text-gray-900 transition-colors"
+              aria-label="關閉撰寫視窗"
+              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-colors"
             >
               <X className="w-6 h-6" />
             </button>
-            <div className="mb-8 text-center">
-              <div className={`inline-flex items-center justify-center w-16 h-16 rounded-full ${newStance === 'pro' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'} mb-4`}>
-                {newStance === 'pro' ? <CheckCircle2 className="w-8 h-8" /> : <XCircle className="w-8 h-8" />}
+            <div className="mb-6 sm:mb-8 text-center">
+              <div className={`inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full ${newStance === 'pro' ? 'bg-success/10 text-success' : 'bg-error/10 text-error'} mb-3 sm:mb-4`}>
+                {newStance === 'pro' ? <CheckCircle2 className="w-7 h-7 sm:w-8 sm:h-8" /> : <XCircle className="w-7 h-7 sm:w-8 sm:h-8" />}
               </div>
               <h3 className="text-2xl font-bold text-foreground font-display">
                 {replyingTo ? '撰寫回覆' : `撰寫${newStance === 'pro' ? '支持' : '反對'}論述`}
@@ -358,7 +400,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
               <p className="text-sm text-muted-foreground mt-2">分享你的觀點，讓更多人聽見你的聲音</p>
             </div>
 
-            <div className="space-y-6">
+            <div className="space-y-5 sm:space-y-6">
               <div>
                 <label className="block text-sm font-bold text-gray-700 mb-2">貼文標題</label>
                 <input
@@ -367,7 +409,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="一句話總結你的核心觀點..."
                   maxLength={100}
-                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                  className="w-full px-4 py-3 text-base sm:text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                 />
               </div>
 
@@ -378,7 +420,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                   value={newContent}
                   onChange={(e) => setNewContent(e.target.value)}
                   placeholder="闡述你的論點、證據或邏輯推演..."
-                  className="w-full px-4 py-3 text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none"
+                  className="w-full px-4 py-3 text-base sm:text-sm rounded-xl border border-gray-200 bg-white text-foreground placeholder:text-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none"
                 ></textarea>
               </div>
 

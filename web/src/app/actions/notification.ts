@@ -3,18 +3,20 @@
 import { createClient } from '@/utils/supabase/server'
 import { Notification } from '@/types/supabase'
 
-export async function getNotifications(limit: number = 50): Promise<Notification[]> {
+export async function getNotifications(limit: number = 20): Promise<Notification[]> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) return [];
+
+  const safeLimit = Math.min(Math.max(1, Math.floor(limit) || 20), 100);
 
   const { data, error } = await supabase
     .from('notifications')
     .select('*')
     .eq('user_id', user.id)
     .order('created_at', { ascending: false })
-    .limit(limit);
+    .limit(safeLimit);
 
   if (error || !data) {
     console.error('Error fetching notifications:', error);

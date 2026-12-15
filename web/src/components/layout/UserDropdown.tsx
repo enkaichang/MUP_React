@@ -5,9 +5,18 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { LogOut, User, PenSquare } from 'lucide-react'
 import { logout } from '@/app/actions/auth'
-import { User as SupabaseUser } from '@supabase/supabase-js'
 
-export function UserDropdown({ user, isOfficial }: { user: SupabaseUser, isOfficial?: boolean }) {
+export interface NavbarUser {
+  id: string
+  email?: string | null
+  displayName: string
+  avatarType: string
+  avatarValue: string
+  avatarUrl: string
+  isOfficial?: boolean
+}
+
+export function UserDropdown({ user }: { user: NavbarUser }) {
   const [isOpen, setIsOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
 
@@ -17,23 +26,30 @@ export function UserDropdown({ user, isOfficial }: { user: SupabaseUser, isOffic
         setIsOpen(false)
       }
     }
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false)
+      }
+    }
     document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleEsc)
+    }
   }, [])
 
-  // 從 Supabase 的 user.user_metadata 或 email 取出名稱
-  const meta = user?.user_metadata || {}
-  const avatarType = meta.avatar_type || 'default'
-  const avatarValue = meta.avatar_value || ''
-  const avatarUrl = meta.avatar_url || meta.picture || ''
-  const displayName = meta.full_name || meta.name || meta.display_name || meta.username || user?.email?.split('@')[0] || 'User'
-  const initial = displayName.charAt(0).toUpperCase()
+  const { avatarType, avatarValue, avatarUrl, displayName, email, isOfficial } = user
+  const initial = (displayName || 'U').charAt(0).toUpperCase()
 
   return (
     <div className="relative" ref={dropdownRef}>
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 focus:outline-none transition-transform hover:scale-105"
+        aria-label="使用者選單"
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-full transition-transform hover:scale-105"
       >
         <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-primary/20 hover:border-primary transition-colors flex items-center justify-center bg-primary/10 text-primary font-bold shadow-sm text-lg">
           {avatarType === 'google' && avatarUrl ? (
@@ -49,16 +65,16 @@ export function UserDropdown({ user, isOfficial }: { user: SupabaseUser, isOffic
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-zinc-900 rounded-xl shadow-lg border border-gray-200 dark:border-zinc-800 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-2rem)] bg-white dark:bg-zinc-900 rounded-xl shadow-lg border border-gray-200 dark:border-zinc-800 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
           <div className="p-4 border-b border-gray-100 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-900/50">
             <p className="text-sm font-bold text-foreground truncate">{displayName}</p>
-            <p className="text-xs text-muted-foreground truncate mt-0.5">{user?.email}</p>
+            <p className="text-xs text-muted-foreground truncate mt-0.5">{email}</p>
           </div>
           <div className="p-2 flex flex-col gap-1">
             {isOfficial && (
               <Link 
                 href="/forum/edit" 
-                className="flex items-center gap-3 px-3 py-2 text-sm text-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-full transition-colors font-medium"
+                className="flex items-center gap-3 px-3 py-2 min-h-[44px] text-sm text-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-full transition-colors font-medium"
                 onClick={() => setIsOpen(false)}
               >
                 <PenSquare className="w-4 h-4 text-primary" />
@@ -66,8 +82,8 @@ export function UserDropdown({ user, isOfficial }: { user: SupabaseUser, isOffic
               </Link>
             )}
             <Link 
-              href={`/dashboard/${user?.user_metadata?.username || displayName}`} 
-              className="flex items-center gap-3 px-3 py-2 text-sm text-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-full transition-colors font-medium"
+              href="/dashboard" 
+              className="flex items-center gap-3 px-3 py-2 min-h-[44px] text-sm text-foreground hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-full transition-colors font-medium"
               onClick={() => setIsOpen(false)}
             >
               <User className="w-4 h-4 text-primary" />
@@ -78,7 +94,7 @@ export function UserDropdown({ user, isOfficial }: { user: SupabaseUser, isOffic
             <form action={logout}>
               <button 
                 type="submit"
-                className="flex items-center gap-3 px-3 py-2 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-full transition-colors w-full text-left font-bold"
+                className="flex items-center gap-3 px-3 py-2 min-h-[44px] text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-full transition-colors w-full text-left font-bold"
               >
                 <LogOut className="w-4 h-4" />
                 登出

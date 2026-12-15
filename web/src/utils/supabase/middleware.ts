@@ -15,7 +15,7 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll()
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
           supabaseResponse = NextResponse.next({
             request,
           })
@@ -31,14 +31,18 @@ export async function updateSession(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   
   const path = request.nextUrl.pathname
-  const isAuthPage = path === '/login' || path === '/register'
+  const isAuthPage =
+    path === '/login' ||
+    path === '/register' ||
+    path === '/student-login' ||
+    path === '/forgot-password'
   
   if (user && isAuthPage) {
     return NextResponse.redirect(new URL('/', request.url))
   }
   
   // Define protected routes here
-  const protectedRoutes = ['/profile']
+  const protectedRoutes = ['/admin', '/forum/edit']
   const isProtectedRoute = protectedRoutes.some(route => path.startsWith(route))
   
   if (!user && isProtectedRoute) {

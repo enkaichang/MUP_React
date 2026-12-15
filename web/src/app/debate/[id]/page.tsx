@@ -1,11 +1,29 @@
 'use client';
 
-import { useState, useEffect, useRef, use } from 'react';
+import { useState, useEffect, useRef, use, useCallback } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
-import { getRoom, getMessages, sendMessage, endTurn, castSpectatorVote, judgeDebate, joinRoom } from '@/app/actions/debate';
+import {
+  getRoom,
+  getMessages,
+  sendMessage,
+  endTurn,
+  castSpectatorVote,
+  judgeDebate,
+  joinRoom,
+  type DebateRoomData,
+  type DebateMessageData,
+} from '@/app/actions/debate';
 import ScoreRadarChart from '@/components/ScoreRadarChart';
 import PostingTermsNotice from '@/components/PostingTermsNotice';
+
+interface WindowWithWebkitAudio extends Window {
+  webkitAudioContext?: typeof AudioContext;
+}
+
+function getAudioContextConstructor(): typeof AudioContext | undefined {
+  return window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
+}
 
 function formatModelName(modelStr?: string) {
   if (!modelStr) return 'AI 裁判';
@@ -17,34 +35,49 @@ function formatModelName(modelStr?: string) {
 
 export default function DebateRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [room, setRoom] = useState<any>(null);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [room, setRoom] = useState<DebateRoomData | null>(null);
+  const [messages, setMessages] = useState<DebateMessageData[]>([]);
+  const [rawTimeLeft, setRawTimeLeft] = useState(0); // seconds
   const [messageInput, setMessageInput] = useState('');
-  const [timeLeft, setTimeLeft] = useState(0); // seconds
   const [myRole, setMyRole] = useState<'pro' | 'con' | 'spectator'>('spectator');
+  const myRoleRef = useRef<'pro' | 'con' | 'spectator'>('spectator');
   const [draftLoaded, setDraftLoaded] = useState(false);
   
   const [isVoted, setIsVoted] = useState(false);
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   const [isJudging, setIsJudging] = useState(false);
+  const isJudgingRef = useRef(false);
   const [judgeProgress, setJudgeProgress] = useState(0);
   const judgeProgressIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const hasTriggeredJudgeRef = useRef(false);
+  const hasAutoOpenedJudgeRef = useRef(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isEndingTurn, setIsEndingTurn] = useState(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const isSoundEnabledRef = useRef(false);
 
   useEffect(() => {
-    const saved = localStorage.getItem('debate_sound_enabled');
-    if (saved !== null) {
-      const val = saved === 'true';
-      setIsSoundEnabled(val);
-      isSoundEnabledRef.current = val;
-    }
+    myRoleRef.current = myRole;
+  }, [myRole]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const saved = localStorage.getItem('debate_sound_enabled');
+      if (saved !== null) {
+        const val = saved === 'true';
+        setIsSoundEnabled(val);
+        isSoundEnabledRef.current = val;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
@@ -57,8 +90,13 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       if (roomRes.room) {
         setRoom(roomRes.room);
         if (user) {
-          if (roomRes.room.pro_user_id === user.id) setMyRole('pro');
-          else if (roomRes.room.con_user_id === user.id) setMyRole('con');
+          if (roomRes.room.pro_user_id === user.id) {
+            myRoleRef.current = 'pro';
+            setMyRole('pro');
+          } else if (roomRes.room.con_user_id === user.id) {
+            myRoleRef.current = 'con';
+            setMyRole('con');
+          }
         }
       }
       
@@ -75,45 +113,49 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         if (updated.room) {
           setRoom(updated.room);
         } else {
-          setRoom((prev: any) => ({ ...prev, ...payload.new }));
+          setRoom((prev) => (prev ? { ...prev, ...(payload.new as Partial<DebateRoomData>) } : null));
         }
       })
       .subscribe();
 
     const messageChannel = supabase.channel(`messages_${id}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'debate_messages', filter: `room_id=eq.${id}` }, (payload) => {
+        const newMsg = payload.new as DebateMessageData;
         setMessages(prev => {
-          if (prev.find(m => m.id === payload.new.id)) return prev;
+          if (prev.find(m => m.id === newMsg.id)) return prev;
           
-          if (payload.new.role !== myRole && isSoundEnabledRef.current) {
+          if (newMsg.role !== myRoleRef.current && isSoundEnabledRef.current) {
             try {
-              const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-              const now = ctx.currentTime;
-              const osc1 = ctx.createOscillator();
-              const gain1 = ctx.createGain();
-              osc1.type = 'sine';
-              osc1.frequency.setValueAtTime(659.25, now);
-              gain1.gain.setValueAtTime(0.15, now);
-              gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-              osc1.connect(gain1);
-              gain1.connect(ctx.destination);
-              osc1.start(now);
-              osc1.stop(now + 0.3);
+              const AudioCtx = getAudioContextConstructor();
+              if (AudioCtx) {
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+                const osc1 = ctx.createOscillator();
+                const gain1 = ctx.createGain();
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(659.25, now);
+                gain1.gain.setValueAtTime(0.15, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                osc1.connect(gain1);
+                gain1.connect(ctx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.3);
 
-              const osc2 = ctx.createOscillator();
-              const gain2 = ctx.createGain();
-              osc2.type = 'sine';
-              osc2.frequency.setValueAtTime(987.77, now + 0.12);
-              gain2.gain.setValueAtTime(0.2, now + 0.12);
-              gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-              osc2.connect(gain2);
-              gain2.connect(ctx.destination);
-              osc2.start(now + 0.12);
-              osc2.stop(now + 0.5);
-            } catch (e) {}
+                const osc2 = ctx.createOscillator();
+                const gain2 = ctx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(987.77, now + 0.12);
+                gain2.gain.setValueAtTime(0.2, now + 0.12);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                osc2.connect(gain2);
+                gain2.connect(ctx.destination);
+                osc2.start(now + 0.12);
+                osc2.stop(now + 0.5);
+              }
+            } catch {}
           }
           
-          return [...prev, payload.new];
+          return [...prev, newMsg];
         });
       })
       .subscribe();
@@ -133,9 +175,16 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   // Load draft from localStorage
   useEffect(() => {
     if (!id || myRole === 'spectator') return;
-    const draft = localStorage.getItem(`debate_draft_${id}_${myRole}`);
-    if (draft) setMessageInput(draft);
-    setDraftLoaded(true);
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const draft = localStorage.getItem(`debate_draft_${id}_${myRole}`);
+      if (draft) setMessageInput(draft);
+      setDraftLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [id, myRole]);
 
   // Save draft to localStorage
@@ -150,30 +199,36 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   }, [messageInput, draftLoaded, id, myRole]);
 
   useEffect(() => {
-    if (room?.turn_end_at && room.status === 'active') {
-      let refreshing = false;
-      const interval = setInterval(() => {
-        const end = new Date(room.turn_end_at).getTime();
-        const now = Date.now();
-        const remaining = Math.max(0, Math.floor((end - now) / 1000));
-        setTimeLeft(remaining);
-        
-        // Auto-refresh room state if timer hits 0 to avoid delay
-        if (remaining === 0 && !refreshing) {
-          refreshing = true;
-          getRoom(id).then(res => {
-            if (res.room && res.room.status !== 'active') {
-              setRoom(res.room);
-            }
-            refreshing = false;
-          });
-        }
-      }, 200);
-      return () => clearInterval(interval);
-    } else {
-      setTimeLeft(0);
-    }
+    if (!room?.turn_end_at || room.status !== 'active') return;
+    const turnEndAt = room.turn_end_at;
+    let hasTriggeredRefresh = false;
+
+    const tick = () => {
+      const end = new Date(turnEndAt).getTime();
+      const now = Date.now();
+      const remaining = Math.max(0, Math.floor((end - now) / 1000));
+      setRawTimeLeft(remaining);
+
+      // Auto-refresh room state at most once per turn transition when timer hits 0
+      if (remaining === 0 && !hasTriggeredRefresh) {
+        hasTriggeredRefresh = true;
+        getRoom(id).then(res => {
+          if (res.room) {
+            setRoom(res.room);
+          }
+        });
+      }
+    };
+
+    const initTimer = setTimeout(tick, 0);
+    const interval = setInterval(tick, 200);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
   }, [room?.turn_end_at, room?.status, id]);
+
+  const timeLeft = room?.turn_end_at && room.status === 'active' ? rawTimeLeft : 0;
 
   const handleSendMessage = async () => {
     if (messageInput.trim().length < 10) {
@@ -204,7 +259,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     }
     
     setIsEndingTurn(true);
-    const res = await endTurn(id, myRole, room.phase);
+    const phaseArg: 'opening' | 'cross_exam' | 'closing' =
+      room.phase === 'cross_exam' || room.phase === 'closing' ? room.phase : 'opening';
+    const res = await endTurn(id, myRole, phaseArg);
     setIsEndingTurn(false);
     
     if (res.error) alert(res.error);
@@ -217,11 +274,22 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     if (res.error) {
       alert(res.error);
       setIsVoted(false);
+    } else if ('spectator_pro_votes' in res) {
+      setRoom((prev) =>
+        prev
+          ? {
+              ...prev,
+              spectator_pro_votes: res.spectator_pro_votes,
+              spectator_con_votes: res.spectator_con_votes,
+            }
+          : prev
+      );
     }
   };
 
-  const handleJudge = async () => {
-    if (isJudging) return;
+  const handleJudge = useCallback(async () => {
+    if (isJudgingRef.current) return;
+    isJudgingRef.current = true;
     setIsJudging(true);
     setJudgeProgress(8);
 
@@ -243,7 +311,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       clearInterval(judgeProgressIntervalRef.current);
     }
 
-    if (res?.error) {
+    if ('error' in res) {
+      isJudgingRef.current = false;
       setIsJudging(false);
       setJudgeProgress(0);
       hasTriggeredJudgeRef.current = false;
@@ -251,23 +320,32 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     } else {
       setJudgeProgress(100);
       setTimeout(() => {
+        isJudgingRef.current = false;
         setIsJudging(false);
         if (res.result) {
-          setRoom((prev: any) => ({ ...prev, judge_result: res.result, winner: res.winner, status: 'judged' }));
+          setRoom((prev) => (prev ? { ...prev, judge_result: res.result, winner: res.winner, status: 'judged' } : prev));
         }
+        hasAutoOpenedJudgeRef.current = true;
         setIsJudgeModalOpen(true);
       }, 600);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
-    if (room?.status === 'completed' && !room?.judge_result && !isJudging && !hasTriggeredJudgeRef.current) {
+    if (room?.status === 'completed' && !room?.judge_result && !isJudgingRef.current && !hasTriggeredJudgeRef.current) {
       hasTriggeredJudgeRef.current = true;
-      handleJudge();
-    } else if (room?.status === 'judged' && room?.judge_result) {
-      setIsJudgeModalOpen(true);
+      const timer = setTimeout(() => {
+        handleJudge();
+      }, 0);
+      return () => clearTimeout(timer);
+    } else if (room?.status === 'judged' && room?.judge_result && !hasAutoOpenedJudgeRef.current) {
+      hasAutoOpenedJudgeRef.current = true;
+      const timer = setTimeout(() => {
+        setIsJudgeModalOpen(true);
+      }, 0);
+      return () => clearTimeout(timer);
     }
-  }, [room?.status, room?.judge_result]);
+  }, [room?.status, room?.judge_result, handleJudge]);
 
   const handleJoin = async (stance: 'pro' | 'con') => {
     setIsJoining(true);
@@ -280,6 +358,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       const roomRes = await getRoom(id);
       if (roomRes.room) {
         setRoom(roomRes.room);
+        myRoleRef.current = stance;
         setMyRole(stance);
       }
       setIsJoining(false);
@@ -287,7 +366,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   };
 
   const handleCopyCode = () => {
-    if (room?.invite_code) {
+    if (room?.invite_code && (myRole === 'pro' || myRole === 'con')) {
       navigator.clipboard.writeText(room.invite_code);
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2000);
@@ -312,19 +391,22 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     localStorage.setItem('debate_sound_enabled', String(nextState));
     if (nextState) {
       try {
-        const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const now = ctx.currentTime;
-        const osc1 = ctx.createOscillator();
-        const gain1 = ctx.createGain();
-        osc1.type = 'sine';
-        osc1.frequency.setValueAtTime(659.25, now);
-        gain1.gain.setValueAtTime(0.15, now);
-        gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-        osc1.connect(gain1);
-        gain1.connect(ctx.destination);
-        osc1.start(now);
-        osc1.stop(now + 0.3);
-      } catch (e) {}
+        const AudioCtx = getAudioContextConstructor();
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const now = ctx.currentTime;
+          const osc1 = ctx.createOscillator();
+          const gain1 = ctx.createGain();
+          osc1.type = 'sine';
+          osc1.frequency.setValueAtTime(659.25, now);
+          gain1.gain.setValueAtTime(0.15, now);
+          gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+          osc1.connect(gain1);
+          gain1.connect(ctx.destination);
+          osc1.start(now);
+          osc1.stop(now + 0.3);
+        }
+      } catch {}
     }
   };
 
@@ -336,98 +418,164 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const conVotes = room.spectator_con_votes || 0;
 
   return (
-    <div className="flex-grow w-full max-w-[100rem] mx-auto px-4 sm:px-6 md:px-12 py-6 md:py-10 h-[calc(100dvh-73px)] md:h-auto md:min-h-screen font-sans flex flex-col overflow-hidden md:overflow-visible">
+    <div className="flex-grow w-full max-w-[100rem] mx-auto px-3 sm:px-6 md:px-12 py-3 md:py-10 h-[calc(100dvh-73px)] md:h-auto md:min-h-[calc(100dvh-73px)] font-sans flex flex-col overflow-hidden md:overflow-visible">
       {/* Header */}
-      <div className="mb-6 flex-shrink-0">
-        <div className="flex items-center justify-between mb-6">
-          <Link href="/debate" className="text-muted-foreground hover:text-foreground transition-colors flex items-center gap-2 text-sm font-bold tracking-widest uppercase">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+      <div className="mb-3 md:mb-6 flex-shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 md:mb-6">
+          <Link href="/debate" className="text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-2 text-sm font-bold tracking-widest uppercase min-w-[44px] min-h-[44px] px-2 -ml-2">
+            <svg className="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
             <span className="hidden sm:inline">返回大廳</span>
           </Link>
-          <div className="flex items-center gap-3">
-            <button onClick={toggleSound} className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center gap-2 px-4 py-2 text-sm rounded-full transition-colors shadow-sm">
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap justify-end">
+            <button onClick={toggleSound} aria-label={isSoundEnabled ? '關閉音效' : '開啟音效'} className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-w-[44px] min-h-[44px] text-xs sm:text-sm rounded-full transition-colors shadow-sm">
               {isSoundEnabled ? (
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /></svg>
+                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" /></svg>
               ) : (
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" /></svg>
+                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" /></svg>
               )}
               <span className="hidden sm:inline">音效: {isSoundEnabled ? '開' : '關'}</span>
             </button>
-            <button onClick={handleShareLink} className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center gap-2 px-4 py-2 text-sm rounded-full transition-colors shadow-sm">
+            <button onClick={handleShareLink} aria-label="分享房間連結" className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-w-[44px] min-h-[44px] text-xs sm:text-sm rounded-full transition-colors shadow-sm">
               {copiedLink ? (
-                <svg className="w-4 h-4 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                <svg className="w-4 h-4 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
               ) : (
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
+                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
               )}
               <span className="hidden sm:inline">{copiedLink ? '已複製' : '分享'}</span>
             </button>
-            <button onClick={handleCopyCode} className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center gap-2 px-4 py-2 text-sm rounded-full transition-colors shadow-sm">
-              {copiedCode ? (
-                <svg className="w-4 h-4 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-              ) : (
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
-              )}
-              <span className="hidden sm:inline">{copiedCode ? '已複製' : `邀請碼: ${room.invite_code}`}</span>
-            </button>
+            {room?.invite_code && (myRole === 'pro' || myRole === 'con') && (
+              <button onClick={handleCopyCode} className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-h-[44px] text-xs sm:text-sm rounded-full transition-colors shadow-sm">
+                {copiedCode ? (
+                  <svg className="w-4 h-4 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                ) : (
+                  <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                )}
+                <span className="font-mono whitespace-nowrap">{copiedCode ? '已複製' : room.invite_code}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="bg-background dark:bg-[#111111] p-6 md:p-10 rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm transition-all duration-500 hover:shadow-xl hidden md:block">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-            <div className="min-w-0">
-              <div className="flex items-center gap-3 mb-2">
+        <div className="bg-background dark:bg-[#111111] p-3.5 sm:p-5 md:p-10 rounded-2xl md:rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm transition-all duration-500 hover:shadow-xl">
+          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2.5 md:gap-6">
+            <div className="min-w-0 w-full md:w-auto flex-1">
+              <div className="hidden md:flex items-center gap-3 mb-2">
                 <div className="w-2 h-2 rounded-full bg-primary animate-pulse"></div>
                 <span className="text-[10px] font-bold tracking-[0.3em] text-muted-foreground uppercase">/ 辯論主題</span>
               </div>
-              <div className="flex items-center gap-4 mb-2">
-                <h1 className="text-3xl md:text-5xl font-bold tracking-tighter text-foreground font-display truncate flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2 md:gap-4 mb-1 md:mb-2">
+                <h1 className="text-lg sm:text-2xl md:text-5xl font-bold tracking-tighter text-foreground font-display truncate max-w-full min-w-0">
                   {room.custom_topic_title || room.title}
                 </h1>
                 {myRole !== 'spectator' && (
-                  <span className="bg-primary/10 border border-primary/20 text-primary px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest whitespace-nowrap">你是{myRole === 'pro' ? '正方' : '反方'}</span>
+                  <span className="bg-primary/10 border border-primary/20 text-primary px-3 py-0.5 md:px-4 md:py-1 rounded-full text-[10px] font-bold uppercase tracking-widest whitespace-nowrap shrink-0">你是{myRole === 'pro' ? '正方' : '反方'}</span>
                 )}
+                <div className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase border shrink-0 ${room.status === 'active' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'}`}>
+                  <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
+                  {room.status === 'active' ? '進行中' : room.status === 'waiting' ? '等待中' : '已結束'}
+                </div>
               </div>
-              <p className="text-base text-muted-foreground mt-2 font-medium max-w-3xl">{room.description}</p>
+              {room.description && (
+                <p className="text-xs md:text-base text-muted-foreground mt-1 md:mt-2 font-medium max-w-3xl line-clamp-1 md:line-clamp-none">{room.description}</p>
+              )}
             </div>
-            <div className={`flex items-center gap-2 px-4 py-1.5 rounded-full text-[10px] font-bold tracking-widest uppercase border ${room.status === 'active' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'}`}>
+            <div className={`hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full text-[10px] font-bold tracking-widest uppercase border shrink-0 ${room.status === 'active' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'}`}>
               <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
               {room.status === 'active' ? '進行中' : room.status === 'waiting' ? '等待中' : '已結束'}
             </div>
           </div>
 
-          <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800 flex items-center justify-center gap-6 flex-wrap">
-            <div className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-colors border ${phase === 'opening' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-muted-foreground border-transparent'}`}>
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+          <div className="mt-2.5 pt-2.5 md:mt-8 md:pt-8 border-t border-gray-200 dark:border-gray-800 flex items-center justify-start sm:justify-center gap-2 md:gap-6 overflow-x-auto">
+            <div className={`flex items-center gap-1.5 md:gap-2 px-3 py-1 md:px-6 md:py-2 rounded-full text-xs md:text-sm font-bold transition-colors border whitespace-nowrap shrink-0 ${phase === 'opening' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-muted-foreground border-transparent'}`}>
+              <svg className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
               申論
             </div>
-            <svg className="w-5 h-5 text-gray-300 dark:text-gray-700" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
-            <div className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-colors border ${phase === 'cross_exam' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-muted-foreground border-transparent'}`}>
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+            <svg className="w-4 h-4 md:w-5 md:h-5 text-gray-300 dark:text-gray-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+            <div className={`flex items-center gap-1.5 md:gap-2 px-3 py-1 md:px-6 md:py-2 rounded-full text-xs md:text-sm font-bold transition-colors border whitespace-nowrap shrink-0 ${phase === 'cross_exam' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-muted-foreground border-transparent'}`}>
+              <svg className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
               質詢
             </div>
-            <svg className="w-5 h-5 text-gray-300 dark:text-gray-700" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
-            <div className={`flex items-center gap-2 px-6 py-2 rounded-full text-sm font-bold transition-colors border ${phase === 'closing' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-muted-foreground border-transparent'}`}>
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
+            <svg className="w-4 h-4 md:w-5 md:h-5 text-gray-300 dark:text-gray-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+            <div className={`flex items-center gap-1.5 md:gap-2 px-3 py-1 md:px-6 md:py-2 rounded-full text-xs md:text-sm font-bold transition-colors border whitespace-nowrap shrink-0 ${phase === 'closing' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-muted-foreground border-transparent'}`}>
+              <svg className="w-3.5 h-3.5 md:w-4 md:h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
               結論
+            </div>
+          </div>
+
+          {/* Mobile Status & Action Strip */}
+          <div className="md:hidden mt-2.5 pt-2.5 border-t border-gray-200 dark:border-gray-800 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="text-xs font-bold text-foreground whitespace-nowrap">
+                {room.status === 'active'
+                  ? (currentTurn === 'pro' ? '正方回合' : '反方回合')
+                  : room.status === 'waiting'
+                  ? '等待對手'
+                  : '辯論結束'}
+              </span>
+              <span className="text-sm font-mono font-bold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">
+                {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap justify-end">
+              {room.status === 'waiting' && !room.pro_user_id && myRole === 'spectator' && (
+                <button
+                  onClick={() => handleJoin('pro')}
+                  disabled={isJoining}
+                  className="px-3 min-h-[44px] bg-primary text-white text-xs font-bold rounded-full hover:bg-primary/90 transition-colors whitespace-nowrap"
+                >
+                  {isJoining ? '加入中...' : '加入正方'}
+                </button>
+              )}
+              {room.status === 'waiting' && !room.con_user_id && myRole === 'spectator' && (
+                <button
+                  onClick={() => handleJoin('con')}
+                  disabled={isJoining}
+                  className="px-3 min-h-[44px] bg-gray-600 text-white text-xs font-bold rounded-full hover:bg-gray-700 transition-colors whitespace-nowrap"
+                >
+                  {isJoining ? '加入中...' : '加入反方'}
+                </button>
+              )}
+              {(isJudging || (room.status === 'completed' && !room.judge_result)) && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 text-primary rounded-full text-xs font-bold">
+                  <span className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
+                  評分 {Math.round(judgeProgress)}%
+                </span>
+              )}
+              {room.status === 'judged' && !isJudging && (
+                <button
+                  onClick={() => setIsJudgeModalOpen(true)}
+                  className="px-3 min-h-[44px] bg-primary text-white text-xs font-bold rounded-full hover:bg-primary/90 transition-colors whitespace-nowrap"
+                >
+                  查看裁判結果
+                </button>
+              )}
+              <button
+                onClick={() => setIsMobileSidebarOpen(true)}
+                className="px-3 min-h-[44px] bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-foreground text-xs font-bold rounded-full border border-gray-200 dark:border-gray-700 transition-colors flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                <span>詳情與投票</span>
+              </button>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-10 min-h-0 md:pb-[100px] overflow-hidden md:overflow-visible flex-col md:grid">
+      <div className="flex-1 flex flex-col lg:grid lg:grid-cols-12 gap-4 md:gap-10 min-h-0 md:pb-[100px] overflow-hidden md:overflow-visible">
         {/* Chat Area */}
-        <div className="lg:col-span-8 flex flex-col flex-1 min-h-[50vh] md:h-[700px] lg:h-[800px] bg-background dark:bg-[#111111] rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden transition-all duration-500 hover:shadow-xl relative">
-          <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-8 space-y-6 custom-scrollbar pb-[140px] md:pb-8">
+        <div className="lg:col-span-8 flex flex-col flex-1 min-h-0 md:h-[700px] lg:h-[800px] bg-background dark:bg-[#111111] rounded-2xl md:rounded-[2.5rem] border border-gray-200 dark:border-gray-800 shadow-sm overflow-hidden transition-all duration-500 hover:shadow-xl relative">
+          <div ref={chatContainerRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-6 md:p-8 space-y-4 md:space-y-6 custom-scrollbar md:pb-[210px]">
             {messages.map(msg => (
               <div key={msg.id} className={`flex flex-col ${msg.role === 'system' ? 'items-center' : msg.role === 'pro' ? 'items-end' : 'items-start'}`}>
                 {msg.role === 'system' ? (
-                  <div className="bg-muted border border-gray-200 dark:border-gray-800 text-muted-foreground text-[10px] tracking-widest uppercase font-bold px-6 py-2 rounded-full">
+                  <div className="bg-muted border border-gray-200 dark:border-gray-800 text-muted-foreground text-[10px] tracking-widest uppercase font-bold px-4 sm:px-6 py-2 rounded-full text-center break-words max-w-full">
                     {msg.content}
                   </div>
                 ) : (
                   <div className={`max-w-[85%] md:max-w-[75%] flex flex-col ${msg.role === 'pro' ? 'items-end' : 'items-start'}`}>
-                    <span className="text-[10px] uppercase tracking-widest font-bold text-muted-foreground mb-2 px-2">{msg.role === 'pro' ? '正方' : '反方'}</span>
-                    <div className={`px-6 py-4 text-sm md:text-base leading-relaxed shadow-sm ${
+                    <span className="text-[10px] uppercase tracking-widest font-bold text-muted-foreground mb-1.5 px-2">{msg.role === 'pro' ? '正方' : '反方'}</span>
+                    <div className={`px-4 py-3 md:px-6 md:py-4 text-sm md:text-base leading-relaxed shadow-sm break-words ${
                       msg.role === 'pro' 
                         ? 'bg-primary text-white rounded-3xl rounded-tr-sm' 
                         : 'bg-muted text-foreground rounded-3xl rounded-tl-sm border border-gray-200 dark:border-gray-800'
@@ -441,20 +589,21 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           </div>
           
           {/* Input Area */}
-          <div className="bg-background dark:bg-[#111111] border-t border-gray-200 dark:border-gray-800 p-4 md:p-8 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-8 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)] shrink-0 z-[100] fixed bottom-0 left-0 right-0 w-full md:absolute md:bottom-0">
-            <div className="flex gap-2 md:gap-4 items-end max-w-[100rem] mx-auto px-2 md:px-0">
+          <div className="bg-background dark:bg-[#111111] border-t border-gray-200 dark:border-gray-800 p-3 sm:p-4 md:p-8 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-8 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)] shrink-0 z-10 relative md:absolute md:bottom-0 md:left-0 md:right-0 w-full">
+            <div className="flex gap-2 md:gap-4 items-end max-w-[100rem] mx-auto">
               <textarea 
                 value={messageInput}
                 onChange={e => setMessageInput(e.target.value)}
                 placeholder="輸入你的辯論發言..."
-                className="flex-1 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-4 py-3 md:px-6 md:py-4 text-sm md:text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[50px] md:min-h-[60px] max-h-[120px] md:max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-50"
+                className="flex-1 min-w-0 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-3.5 py-2.5 md:px-6 md:py-4 text-base sm:text-sm md:text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[44px] md:min-h-[60px] max-h-[100px] md:max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-50"
                 rows={1}
                 disabled={myRole === 'spectator' || currentTurn !== myRole || isSending}
               />
               <button 
                 onClick={handleSendMessage}
                 disabled={myRole === 'spectator' || currentTurn !== myRole || isSending}
-                className="bg-primary hover:bg-primary/90 text-white w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center flex-shrink-0 transition-transform shadow-lg shadow-primary/20 active:scale-95 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
+                aria-label="送出發言"
+                className="bg-primary hover:bg-primary/90 text-white w-11 h-11 md:w-16 md:h-16 rounded-full flex items-center justify-center flex-shrink-0 transition-transform shadow-lg shadow-primary/20 active:scale-95 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
               >
                 {isSending ? (
                   <div className="w-5 h-5 md:w-6 md:h-6 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
@@ -465,7 +614,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               <button 
                 onClick={handleEndTurn}
                 disabled={myRole === 'spectator' || currentTurn !== myRole || room?.phase !== 'cross_exam' || isEndingTurn}
-                className="bg-background hover:bg-muted text-foreground font-bold px-4 md:px-6 h-14 md:h-16 rounded-full flex items-center justify-center gap-1 md:gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 disabled:opacity-50"
+                aria-label="結束回合"
+                className="bg-background hover:bg-muted text-foreground font-bold px-3 md:px-6 min-w-[44px] h-11 md:h-16 rounded-full flex items-center justify-center gap-1 md:gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 disabled:opacity-50"
               >
                 {isEndingTurn ? (
                   <><div className="w-4 h-4 md:w-5 md:h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div> <span className="hidden md:inline">處理中...</span></>
@@ -474,14 +624,14 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 )}
               </button>
             </div>
-            <div className="flex justify-between items-center px-2 mt-3 text-xs font-bold text-muted-foreground">
+            <div className="flex justify-between items-center px-1 mt-2 md:mt-3 text-xs font-bold text-muted-foreground">
               <span className="flex items-center gap-1">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                 最少 10 字
               </span>
               <span className={messageInput.length >= 10 ? 'text-primary' : ''}>{messageInput.length} 字</span>
             </div>
-            <div className="px-2 mt-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+            <div className="px-1 mt-1.5 pt-1.5 md:mt-2 md:pt-2 border-t border-gray-100 dark:border-gray-800">
               <PostingTermsNotice variant="minimal" />
             </div>
           </div>
@@ -646,13 +796,157 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         </div>
       </div>
 
+      {/* Mobile Sidebar Drawer */}
+      {isMobileSidebarOpen && (
+        <div className="md:hidden fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in">
+          <div className="bg-background dark:bg-[#111111] w-full max-w-lg max-h-[85dvh] overflow-y-auto rounded-t-[2rem] sm:rounded-[2rem] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t sm:border border-gray-200 dark:border-gray-800 shadow-2xl space-y-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold tracking-tight text-foreground font-display">辯論資訊與觀眾席</h3>
+              <button
+                onClick={() => setIsMobileSidebarOpen(false)}
+                aria-label="關閉面板"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+
+            {/* Debaters */}
+            <div className="space-y-3">
+              <div className={`flex items-center gap-3 p-4 rounded-2xl border ${currentTurn === 'pro' ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/50' : 'bg-muted/30 border-gray-200 dark:border-gray-800'}`}>
+                {room.pro_avatar_type === 'google' && room.pro_avatar_url ? (
+                  <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-11 h-11 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700 shrink-0" />
+                ) : room.pro_avatar_type === 'character' || room.pro_avatar_type === 'emoji' ? (
+                  <div className="w-11 h-11 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-display font-bold text-lg shrink-0">{room.pro_avatar_value}</div>
+                ) : room.pro_avatar_url && room.pro_avatar_type === 'default' ? (
+                  <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-11 h-11 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700 shrink-0" />
+                ) : (
+                  <div className="w-11 h-11 rounded-full bg-primary flex items-center justify-center text-white font-display font-bold text-lg shrink-0">{room.pro_username ? room.pro_username.charAt(0).toUpperCase() : '正'}</div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-sm text-foreground truncate">{room.pro_username || '等待加入...'}</p>
+                  <p className="text-xs font-medium text-muted-foreground">贊成</p>
+                </div>
+                {room.status === 'waiting' && !room.pro_user_id && myRole === 'spectator' ? (
+                  <button
+                    onClick={() => handleJoin('pro')}
+                    disabled={isJoining}
+                    className="px-4 min-h-[44px] bg-primary text-white text-xs font-bold rounded-full hover:bg-primary/90 transition-colors flex-shrink-0"
+                  >
+                    {isJoining ? '加入中...' : '加入正方'}
+                  </button>
+                ) : currentTurn === 'pro' ? (
+                  <svg className="w-5 h-5 text-primary animate-pulse shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+                ) : null}
+              </div>
+
+              <div className={`flex items-center gap-3 p-4 rounded-2xl border ${currentTurn === 'con' ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/50' : 'bg-muted/30 border-gray-200 dark:border-gray-800'}`}>
+                {room.con_avatar_type === 'google' && room.con_avatar_url ? (
+                  <img src={room.con_avatar_url} alt="Con Avatar" className="w-11 h-11 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700 shrink-0" />
+                ) : room.con_avatar_type === 'character' || room.con_avatar_type === 'emoji' ? (
+                  <div className="w-11 h-11 rounded-full bg-gray-100 dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 flex items-center justify-center text-gray-700 dark:text-gray-300 font-display font-bold text-lg shrink-0">{room.con_avatar_value}</div>
+                ) : room.con_avatar_url && room.con_avatar_type === 'default' ? (
+                  <img src={room.con_avatar_url} alt="Con Avatar" className="w-11 h-11 rounded-full object-cover shadow-sm border border-gray-200 dark:border-gray-700 shrink-0" />
+                ) : (
+                  <div className="w-11 h-11 rounded-full bg-gray-600 dark:bg-gray-700 flex items-center justify-center text-white font-display font-bold text-lg shrink-0">{room.con_username ? room.con_username.charAt(0).toUpperCase() : '反'}</div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-sm text-foreground truncate">{room.con_username || '等待加入...'}</p>
+                  <p className="text-xs font-medium text-muted-foreground">反對</p>
+                </div>
+                {room.status === 'waiting' && !room.con_user_id && myRole === 'spectator' ? (
+                  <button
+                    onClick={() => handleJoin('con')}
+                    disabled={isJoining}
+                    className="px-4 min-h-[44px] bg-gray-600 hover:bg-gray-700 text-white text-xs font-bold rounded-full transition-colors flex-shrink-0"
+                  >
+                    {isJoining ? '加入中...' : '加入反方'}
+                  </button>
+                ) : currentTurn === 'con' ? (
+                  <svg className="w-5 h-5 text-primary animate-pulse shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Timer */}
+            <div className="pt-4 border-t border-gray-200 dark:border-gray-800">
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">發言剩餘時間</span>
+                <span className="text-2xl font-mono font-bold text-primary">{Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}</span>
+              </div>
+              <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+                <div className="h-full bg-primary rounded-full transition-all duration-1000 linear" style={{ width: `${(timeLeft / 210) * 100}%` }}></div>
+              </div>
+            </div>
+
+            {/* Spectator Voting */}
+            <div className="pt-4 border-t border-gray-200 dark:border-gray-800 space-y-4">
+              <div className="flex justify-between items-center">
+                <span className="text-[10px] font-bold text-primary uppercase tracking-widest">正方 {proVotes} 票</span>
+                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">反方 {conVotes} 票</span>
+              </div>
+              <div className="w-full h-3 bg-muted rounded-full overflow-hidden flex">
+                <div className="h-full bg-primary transition-all duration-500" style={{ width: `${proVotes === 0 && conVotes === 0 ? 50 : (proVotes / (proVotes + conVotes)) * 100}%` }}></div>
+                <div className="h-full bg-gray-400 transition-all duration-500" style={{ width: `${proVotes === 0 && conVotes === 0 ? 50 : (conVotes / (proVotes + conVotes)) * 100}%` }}></div>
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => handleVote('pro')}
+                  disabled={isVoted || myRole !== 'spectator'}
+                  className="flex-1 bg-primary/10 hover:bg-primary/20 text-primary font-bold min-h-[44px] py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border border-primary/20 disabled:opacity-50"
+                >
+                  支持正方
+                </button>
+                <button
+                  onClick={() => handleVote('con')}
+                  disabled={isVoted || myRole !== 'spectator'}
+                  className="flex-1 bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-muted-foreground font-bold min-h-[44px] py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border border-gray-200 dark:border-gray-700 disabled:opacity-50"
+                >
+                  支持反方
+                </button>
+              </div>
+            </div>
+
+            {/* AI Judge Progress */}
+            {(isJudging || (room.status === 'completed' && !room.judge_result)) && (
+              <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                    <span className="text-sm font-bold text-foreground">AI 裁判評分中...</span>
+                  </div>
+                  <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
+                </div>
+                <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
+                  <div className="h-full bg-primary rounded-full transition-all duration-150 ease-linear" style={{ width: `${judgeProgress}%` }}></div>
+                </div>
+              </div>
+            )}
+
+            {/* View Judge Result */}
+            {room.status === 'judged' && !isJudging && (
+              <button
+                onClick={() => {
+                  setIsMobileSidebarOpen(false);
+                  setIsJudgeModalOpen(true);
+                }}
+                className="w-full bg-primary hover:bg-primary/90 text-white font-bold min-h-[44px] py-3 rounded-full text-sm transition-all shadow-md flex items-center justify-center gap-2"
+              >
+                查看 AI 裁判結果
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Judge Modal */}
       {isJudgeModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-background dark:bg-[#111111] rounded-[2.5rem] shadow-2xl max-w-xl w-full p-8 md:p-12 border border-gray-200 dark:border-gray-800 relative animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto custom-scrollbar">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-background dark:bg-[#111111] rounded-[2rem] md:rounded-[2.5rem] shadow-2xl max-w-xl w-full p-5 sm:p-8 md:p-12 border border-gray-200 dark:border-gray-800 relative animate-in zoom-in-95 duration-200 max-h-[90dvh] overflow-y-auto custom-scrollbar">
             <button 
               onClick={() => setIsJudgeModalOpen(false)} 
-              className="absolute top-8 right-8 text-muted-foreground hover:text-foreground transition-colors"
+              aria-label="關閉裁判結果"
+              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
             >
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
             </button>

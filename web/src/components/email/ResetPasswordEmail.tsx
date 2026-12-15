@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { sanitizeUrl } from '@/utils/url';
 
 interface ResetPasswordEmailProps {
   confirmationUrl: string;
@@ -6,7 +7,9 @@ interface ResetPasswordEmailProps {
 
 export const ResetPasswordEmail: React.FC<Readonly<ResetPasswordEmailProps>> = ({
   confirmationUrl,
-}) => (
+}) => {
+  const safeUrl = sanitizeUrl(confirmationUrl, '#');
+  return (
   <div style={{
     fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif",
     backgroundColor: "#fcfdfe",
@@ -62,7 +65,7 @@ export const ResetPasswordEmail: React.FC<Readonly<ResetPasswordEmailProps>> = (
 
       {/* Reset Password Button */}
       <a 
-        href={confirmationUrl} 
+        href={safeUrl} 
         style={{
           display: "inline-block",
           backgroundColor: "#3A7CA5",
@@ -82,8 +85,8 @@ export const ResetPasswordEmail: React.FC<Readonly<ResetPasswordEmailProps>> = (
         <p style={{ fontSize: "12px", color: "#718096", marginBottom: "8px" }}>
           若按鈕無法點擊，請複製下方連結至瀏覽器：
         </p>
-        <a href={confirmationUrl} style={{ color: "#3A7CA5", textDecoration: "none", fontSize: "14px" }}>
-          {confirmationUrl}
+        <a href={safeUrl} style={{ color: "#3A7CA5", textDecoration: "none", fontSize: "14px" }}>
+          {safeUrl}
         </a>
       </div>
 
@@ -111,4 +114,5 @@ export const ResetPasswordEmail: React.FC<Readonly<ResetPasswordEmailProps>> = (
       </div>
     </div>
   </div>
-);
+  );
+};
