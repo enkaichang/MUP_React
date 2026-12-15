@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, use, useCallback } from 'react';
+import { useState, useEffect, useRef, use, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import {
@@ -11,6 +11,7 @@ import {
   castSpectatorVote,
   judgeDebate,
   joinRoom,
+  claimTurnTimeout,
   type DebateRoomData,
   type DebateMessageData,
 } from '@/app/actions/debate';
@@ -27,30 +28,72 @@ function getAudioContextConstructor(): typeof AudioContext | undefined {
 
 function formatModelName(modelStr?: string) {
   if (!modelStr) return 'AI 裁判';
+  if (modelStr.includes('gemini-4-hydrogen')) return 'Gemini 4 Hydrogen';
+  if (modelStr.includes('gemini-3.8-flash')) return 'Gemini 3.8 Flash';
+  if (modelStr.includes('gemini-3.5-flash-lite')) return 'Gemini 3.5 Flash-Lite';
   if (modelStr.includes('gpt-oss')) return 'GPT-OSS 120B';
   if (modelStr.includes('nemotron')) return 'NVIDIA Nemotron 120B';
   if (modelStr.includes('gemma')) return 'Google Gemma 4 31B';
   return modelStr;
 }
 
+function mergeMessages(existing: DebateMessageData[], incoming: DebateMessageData[]): DebateMessageData[] {
+  const byId = new Map<number, DebateMessageData>();
+  for (const m of existing) {
+    if (m && typeof m.id === 'number') byId.set(m.id, m);
+  }
+  for (const m of incoming) {
+    if (m && typeof m.id === 'number') byId.set(m.id, m);
+  }
+  return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+}
+
+function formatInviteCodeValue(raw: string): string {
+  let val = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (val.length > 9) val = val.slice(0, 9);
+  if (val.length > 6) {
+    return `${val.slice(0, 3)}-${val.slice(3, 6)}-${val.slice(6)}`;
+  }
+  if (val.length > 3) {
+    return `${val.slice(0, 3)}-${val.slice(3)}`;
+  }
+  return val;
+}
+
+type ExtendedRoomData = DebateRoomData & {
+  user_vote?: 'pro' | 'con' | null;
+  server_now?: string;
+};
+
 export default function DebateRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [room, setRoom] = useState<DebateRoomData | null>(null);
+  const [room, setRoom] = useState<ExtendedRoomData | null>(null);
+  const [roomError, setRoomError] = useState<string | null>(null);
+  const [isLoadingRoom, setIsLoadingRoom] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DebateMessageData[]>([]);
   const [rawTimeLeft, setRawTimeLeft] = useState(0); // seconds
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [messageInput, setMessageInput] = useState('');
-  const [myRole, setMyRole] = useState<'pro' | 'con' | 'spectator'>('spectator');
   const myRoleRef = useRef<'pro' | 'con' | 'spectator'>('spectator');
-  const [draftLoaded, setDraftLoaded] = useState(false);
-  
-  const [isVoted, setIsVoted] = useState(false);
+  const [loadedDraftKey, setLoadedDraftKey] = useState<string | null>(null);
+
+  const [userVote, setUserVote] = useState<'pro' | 'con' | null>(null);
+  const [isVoting, setIsVoting] = useState(false);
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   const [isJudging, setIsJudging] = useState(false);
   const isJudgingRef = useRef(false);
   const [judgeProgress, setJudgeProgress] = useState(0);
-  const judgeProgressIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [judgeError, setJudgeError] = useState<string | null>(null);
+  const judgeProgressIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const judgeDoneTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasTriggeredJudgeRef = useRef(false);
   const hasAutoOpenedJudgeRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [hasQueryCode, setHasQueryCode] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
@@ -60,9 +103,54 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const isSoundEnabledRef = useRef(false);
 
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  const supabase = useMemo(() => createClient(), []);
+
+  // Derive myRole directly from room + currentUserId so joining in another tab updates role
+  const myRole: 'pro' | 'con' | 'spectator' = useMemo(() => {
+    if (!currentUserId || !room) return 'spectator';
+    if (room.pro_user_id === currentUserId) return 'pro';
+    if (room.con_user_id === currentUserId) return 'con';
+    return 'spectator';
+  }, [currentUserId, room]);
+
   useEffect(() => {
     myRoleRef.current = myRole;
   }, [myRole]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (judgeProgressIntervalRef.current) {
+        clearInterval(judgeProgressIntervalRef.current);
+        judgeProgressIntervalRef.current = null;
+      }
+      if (judgeDoneTimeoutRef.current) {
+        clearTimeout(judgeDoneTimeoutRef.current);
+        judgeDoneTimeoutRef.current = null;
+      }
+    };
+  }, []);
+
+  // Read ?code= from window.location.search (avoid un-Suspensed useSearchParams in Next.js 16)
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const searchParams = new URLSearchParams(window.location.search);
+      const code = searchParams.get('code')?.trim().toUpperCase() || '';
+      if (code) {
+        setInviteCodeInput(formatInviteCodeValue(code));
+        setHasQueryCode(true);
+      } else {
+        setHasQueryCode(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,91 +168,225 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     };
   }, []);
 
-  const chatContainerRef = useRef<HTMLDivElement>(null);
-  const supabase = createClient();
+  const applyRoomData = useCallback((nextRoom: ExtendedRoomData) => {
+    setRoom(nextRoom);
+    setRoomError(null);
+    if (nextRoom.user_vote !== undefined) {
+      setUserVote(nextRoom.user_vote ?? null);
+    }
+    if (nextRoom.server_now) {
+      const parsedServerNow = Date.parse(nextRoom.server_now);
+      if (Number.isFinite(parsedServerNow)) {
+        setClockOffsetMs(parsedServerNow - Date.now());
+      }
+    }
+    if (nextRoom.judge_result) {
+      setJudgeError(null);
+    }
+  }, []);
+
+  const playNotificationSound = useCallback(() => {
+    try {
+      const AudioCtx = getAudioContextConstructor();
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const osc1 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(659.25, now);
+      gain1.gain.setValueAtTime(0.15, now);
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc1.connect(gain1);
+      gain1.connect(ctx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.3);
+
+      const osc2 = ctx.createOscillator();
+      const gain2 = ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(987.77, now + 0.12);
+      gain2.gain.setValueAtTime(0.2, now + 0.12);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc2.connect(gain2);
+      gain2.connect(ctx.destination);
+      osc2.start(now + 0.12);
+      osc2.stop(now + 0.5);
+
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 700);
+    } catch {}
+  }, []);
 
   useEffect(() => {
-    async function init() {
-      const { data: { user } } = await supabase.auth.getUser();
-      const roomRes = await getRoom(id);
+    let cancelled = false;
+    let hasSubscribedOnce = false;
+    let needsResync = false;
+
+    hasTriggeredJudgeRef.current = false;
+    hasAutoOpenedJudgeRef.current = false;
+
+    const resyncRoomAndMessages = async () => {
+      const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+      if (cancelled) return;
       if (roomRes.room) {
-        setRoom(roomRes.room);
-        if (user) {
-          if (roomRes.room.pro_user_id === user.id) {
-            myRoleRef.current = 'pro';
-            setMyRole('pro');
-          } else if (roomRes.room.con_user_id === user.id) {
-            myRoleRef.current = 'con';
-            setMyRole('con');
-          }
-        }
+        applyRoomData(roomRes.room as ExtendedRoomData);
       }
-      
-      const msgRes = await getMessages(id);
       if (msgRes.messages) {
-        setMessages(msgRes.messages);
+        setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+      }
+    };
+
+    async function init() {
+      await Promise.resolve();
+      if (cancelled) return;
+      setRoomError(null);
+      setIsLoadingRoom(true);
+      setUserVote(null);
+      setJudgeError(null);
+      try {
+        const [{ data: { user } }, roomRes, msgRes] = await Promise.all([
+          supabase.auth.getUser(),
+          getRoom(id),
+          getMessages(id),
+        ]);
+        if (cancelled) return;
+        setCurrentUserId(user?.id ?? null);
+
+        if (roomRes.room) {
+          applyRoomData(roomRes.room as ExtendedRoomData);
+        } else {
+          setRoom(null);
+          setRoomError(roomRes.error || '找不到該房間');
+        }
+
+        if (msgRes.messages) {
+          setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+        }
+      } catch {
+        if (!cancelled) {
+          setRoom(null);
+          setRoomError('載入房間資料失敗，請稍後再試');
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingRoom(false);
+        }
       }
     }
     init();
 
-    const roomChannel = supabase.channel(`room_${id}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, async (payload) => {
-        const updated = await getRoom(id);
-        if (updated.room) {
-          setRoom(updated.room);
-        } else {
-          setRoom((prev) => (prev ? { ...prev, ...(payload.new as Partial<DebateRoomData>) } : null));
-        }
-      })
-      .subscribe();
-
-    const messageChannel = supabase.channel(`messages_${id}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'debate_messages', filter: `room_id=eq.${id}` }, (payload) => {
-        const newMsg = payload.new as DebateMessageData;
-        setMessages(prev => {
-          if (prev.find(m => m.id === newMsg.id)) return prev;
-          
-          if (newMsg.role !== myRoleRef.current && isSoundEnabledRef.current) {
-            try {
-              const AudioCtx = getAudioContextConstructor();
-              if (AudioCtx) {
-                const ctx = new AudioCtx();
-                const now = ctx.currentTime;
-                const osc1 = ctx.createOscillator();
-                const gain1 = ctx.createGain();
-                osc1.type = 'sine';
-                osc1.frequency.setValueAtTime(659.25, now);
-                gain1.gain.setValueAtTime(0.15, now);
-                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
-                osc1.connect(gain1);
-                gain1.connect(ctx.destination);
-                osc1.start(now);
-                osc1.stop(now + 0.3);
-
-                const osc2 = ctx.createOscillator();
-                const gain2 = ctx.createGain();
-                osc2.type = 'sine';
-                osc2.frequency.setValueAtTime(987.77, now + 0.12);
-                gain2.gain.setValueAtTime(0.2, now + 0.12);
-                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-                osc2.connect(gain2);
-                gain2.connect(ctx.destination);
-                osc2.start(now + 0.12);
-                osc2.stop(now + 0.5);
-              }
-            } catch {}
+    const roomChannel = supabase
+      .channel(`debate_room_${id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` },
+        async (payload) => {
+          const updated = await getRoom(id);
+          if (cancelled) return;
+          if (updated.room) {
+            applyRoomData(updated.room as ExtendedRoomData);
+          } else if (payload.new) {
+            // Merge only safe core scalar columns; never clobber enriched usernames/avatars/votes/judge_result
+            const raw = payload.new as Partial<ExtendedRoomData>;
+            setRoom((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: raw.status ?? prev.status,
+                    current_turn: raw.current_turn !== undefined ? raw.current_turn : prev.current_turn,
+                    turn_end_at: raw.turn_end_at !== undefined ? raw.turn_end_at : prev.turn_end_at,
+                    phase: raw.phase !== undefined ? raw.phase : prev.phase,
+                    winner: raw.winner !== undefined ? raw.winner : prev.winner,
+                    pro_user_id: raw.pro_user_id !== undefined ? raw.pro_user_id : prev.pro_user_id,
+                    con_user_id: raw.con_user_id !== undefined ? raw.con_user_id : prev.con_user_id,
+                  }
+                : prev
+            );
           }
-          
-          return [...prev, newMsg];
-        });
-      })
-      .subscribe();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'debate_messages', filter: `room_id=eq.${id}` },
+        (payload) => {
+          if (cancelled) return;
+          const newMsg = payload.new as DebateMessageData;
+          if (!newMsg || typeof newMsg.id !== 'number') return;
+
+          setMessages((prev) => {
+            const roomMsgs = prev.filter((m) => m.room_id === id);
+            if (roomMsgs.some((m) => m.id === newMsg.id)) return roomMsgs;
+            if (newMsg.role !== myRoleRef.current && isSoundEnabledRef.current) {
+              playNotificationSound();
+            }
+            return mergeMessages(roomMsgs, [newMsg]);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'debate_judgments', filter: `room_id=eq.${id}` },
+        async (payload) => {
+          if (cancelled) return;
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            const raw = payload.new as {
+              spectator_pro_votes?: number | null;
+              spectator_con_votes?: number | null;
+            };
+            if (
+              typeof raw.spectator_pro_votes === 'number' ||
+              typeof raw.spectator_con_votes === 'number'
+            ) {
+              setRoom((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      spectator_pro_votes:
+                        typeof raw.spectator_pro_votes === 'number'
+                          ? raw.spectator_pro_votes
+                          : prev.spectator_pro_votes,
+                      spectator_con_votes:
+                        typeof raw.spectator_con_votes === 'number'
+                          ? raw.spectator_con_votes
+                          : prev.spectator_con_votes,
+                    }
+                  : prev
+              );
+            }
+          }
+          const updated = await getRoom(id);
+          if (cancelled) return;
+          if (updated.room) {
+            applyRoomData(updated.room as ExtendedRoomData);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (cancelled) return;
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          needsResync = true;
+          if (status === 'CHANNEL_ERROR') {
+            resyncRoomAndMessages();
+          }
+        } else if (status === 'SUBSCRIBED') {
+          if (!hasSubscribedOnce) {
+            hasSubscribedOnce = true;
+          } else if (needsResync) {
+            needsResync = false;
+            resyncRoomAndMessages();
+          } else {
+            resyncRoomAndMessages();
+          }
+        }
+      });
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(roomChannel);
-      supabase.removeChannel(messageChannel);
     };
-  }, [id, supabase]);
+  }, [id, supabase, applyRoomData, playNotificationSound]);
 
   useEffect(() => {
     if (chatContainerRef.current) {
@@ -172,118 +394,193 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     }
   }, [messages]);
 
+  const activeDraftKey = id && myRole !== 'spectator' ? `debate_draft_${id}_${myRole}` : null;
+  const draftLoaded = activeDraftKey !== null && loadedDraftKey === activeDraftKey;
+
   // Load draft from localStorage
   useEffect(() => {
-    if (!id || myRole === 'spectator') return;
+    if (!activeDraftKey) return;
     let cancelled = false;
     Promise.resolve().then(() => {
       if (cancelled) return;
-      const draft = localStorage.getItem(`debate_draft_${id}_${myRole}`);
-      if (draft) setMessageInput(draft);
-      setDraftLoaded(true);
+      const draft = localStorage.getItem(activeDraftKey);
+      if (draft) {
+        setMessageInput((prev) => (prev === '' ? draft : prev));
+      }
+      setLoadedDraftKey(activeDraftKey);
     });
     return () => {
       cancelled = true;
     };
-  }, [id, myRole]);
+  }, [activeDraftKey]);
 
   // Save draft to localStorage
   useEffect(() => {
-    if (!draftLoaded || !id || myRole === 'spectator') return;
-    const key = `debate_draft_${id}_${myRole}`;
+    if (!draftLoaded || !activeDraftKey) return;
     if (messageInput.trim() === '') {
-      localStorage.removeItem(key);
+      localStorage.removeItem(activeDraftKey);
     } else {
-      localStorage.setItem(key, messageInput);
+      localStorage.setItem(activeDraftKey, messageInput);
     }
-  }, [messageInput, draftLoaded, id, myRole]);
+  }, [messageInput, draftLoaded, activeDraftKey]);
 
+  // Countdown using server clock offset + claimTurnTimeout at 0:00
   useEffect(() => {
     if (!room?.turn_end_at || room.status !== 'active') return;
     const turnEndAt = room.turn_end_at;
-    let hasTriggeredRefresh = false;
+    const endMs = Date.parse(turnEndAt);
+    if (!Number.isFinite(endMs)) return;
+
+    let cancelled = false;
+    let timeoutTriggered = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryCount = 0;
 
     const tick = () => {
-      const end = new Date(turnEndAt).getTime();
-      const now = Date.now();
-      const remaining = Math.max(0, Math.floor((end - now) / 1000));
+      if (cancelled) return;
+      const adjustedNow = Date.now() + clockOffsetMs;
+      const remaining = Math.max(0, Math.floor((endMs - adjustedNow) / 1000));
       setRawTimeLeft(remaining);
 
-      // Auto-refresh room state at most once per turn transition when timer hits 0
-      if (remaining === 0 && !hasTriggeredRefresh) {
-        hasTriggeredRefresh = true;
-        getRoom(id).then(res => {
-          if (res.room) {
-            setRoom(res.room);
-          }
-        });
+      if (remaining === 0 && !timeoutTriggered) {
+        timeoutTriggered = true;
+        claimTurnTimeout(id)
+          .then(async (res) => {
+            if (cancelled) return;
+            const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+            if (cancelled) return;
+            if (roomRes.room) {
+              applyRoomData(roomRes.room as ExtendedRoomData);
+            }
+            if (msgRes.messages) {
+              setMessages((prev) => mergeMessages(prev, msgRes.messages));
+            }
+            const stillSameExpiredTurn =
+              roomRes.room?.status === 'active' && roomRes.room?.turn_end_at === turnEndAt;
+            if ((res?.error || stillSameExpiredTurn) && retryCount < 5) {
+              retryCount += 1;
+              retryTimer = setTimeout(() => {
+                if (!cancelled) {
+                  timeoutTriggered = false;
+                }
+              }, 3000);
+            }
+          })
+          .catch(() => {
+            if (!cancelled && retryCount < 5) {
+              retryCount += 1;
+              retryTimer = setTimeout(() => {
+                if (!cancelled) {
+                  timeoutTriggered = false;
+                }
+              }, 3000);
+            }
+          });
       }
     };
 
     const initTimer = setTimeout(tick, 0);
-    const interval = setInterval(tick, 200);
+    const interval = setInterval(tick, 250);
     return () => {
+      cancelled = true;
       clearTimeout(initTimer);
       clearInterval(interval);
+      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [room?.turn_end_at, room?.status, id]);
+  }, [room?.turn_end_at, room?.status, clockOffsetMs, id, applyRoomData]);
 
   const timeLeft = room?.turn_end_at && room.status === 'active' ? rawTimeLeft : 0;
 
+  const minMessageLength = room?.phase === 'cross_exam' ? 5 : 10;
+
   const handleSendMessage = async () => {
-    if (messageInput.trim().length < 10) {
-      alert("發言字數不足 (最少 10 字)");
+    if (messageInput.trim().length < minMessageLength) {
+      alert(`發言字數不足 (最少 ${minMessageLength} 字)`);
       return;
     }
-    
+
     if (myRole === 'spectator' || room?.current_turn !== myRole) {
-      alert("現在不是你的回合");
+      alert('現在不是你的回合');
       return;
     }
-    
+    if (isSending) return;
+
     setIsSending(true);
-    const res = await sendMessage(id, messageInput, myRole);
-    setIsSending(false);
-    
-    if (res.error) alert(res.error);
-    else {
-      setMessageInput('');
-      localStorage.removeItem(`debate_draft_${id}_${myRole}`);
+    try {
+      const res = await sendMessage(id, messageInput, myRole);
+      if (res.error) {
+        alert(res.error);
+      } else {
+        setMessageInput('');
+        localStorage.removeItem(`debate_draft_${id}_${myRole}`);
+        const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+        if (roomRes.room) applyRoomData(roomRes.room as ExtendedRoomData);
+        if (msgRes.messages) setMessages((prev) => mergeMessages(prev, msgRes.messages));
+      }
+    } catch {
+      alert('發送失敗，請稍後再試');
+    } finally {
+      setIsSending(false);
     }
   };
 
   const handleEndTurn = async () => {
     if (myRole === 'spectator' || room?.current_turn !== myRole) {
-      alert("現在不是你的回合");
+      alert('現在不是你的回合');
       return;
     }
-    
+    if (isEndingTurn) return;
+
     setIsEndingTurn(true);
-    const phaseArg: 'opening' | 'cross_exam' | 'closing' =
-      room.phase === 'cross_exam' || room.phase === 'closing' ? room.phase : 'opening';
-    const res = await endTurn(id, myRole, phaseArg);
-    setIsEndingTurn(false);
-    
-    if (res.error) alert(res.error);
+    try {
+      const phaseArg: 'opening' | 'cross_exam' | 'closing' =
+        room.phase === 'cross_exam' || room.phase === 'closing' ? room.phase : 'opening';
+      const res = await endTurn(id, myRole, phaseArg);
+      if (res.error) {
+        alert(res.error);
+      } else {
+        const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+        if (roomRes.room) applyRoomData(roomRes.room as ExtendedRoomData);
+        if (msgRes.messages) setMessages((prev) => mergeMessages(prev, msgRes.messages));
+      }
+    } catch {
+      alert('結束回合失敗，請稍後再試');
+    } finally {
+      setIsEndingTurn(false);
+    }
   };
 
+  const isVoted = userVote !== null;
+  const isParticipant =
+    myRole === 'pro' ||
+    myRole === 'con' ||
+    Boolean(currentUserId && room && (room.pro_user_id === currentUserId || room.con_user_id === currentUserId));
+
   const handleVote = async (stance: 'pro' | 'con') => {
-    if (isVoted) return;
-    setIsVoted(true);
-    const res = await castSpectatorVote(id, stance);
-    if (res.error) {
-      alert(res.error);
-      setIsVoted(false);
-    } else if ('spectator_pro_votes' in res) {
-      setRoom((prev) =>
-        prev
-          ? {
-              ...prev,
-              spectator_pro_votes: res.spectator_pro_votes,
-              spectator_con_votes: res.spectator_con_votes,
-            }
-          : prev
-      );
+    if (isVoted || isVoting || isParticipant) return;
+    setIsVoting(true);
+    try {
+      const res = await castSpectatorVote(id, stance);
+      if (res.error) {
+        alert(res.error);
+      } else {
+        setUserVote(stance);
+        if ('spectator_pro_votes' in res) {
+          setRoom((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  spectator_pro_votes: res.spectator_pro_votes,
+                  spectator_con_votes: res.spectator_con_votes,
+                }
+              : prev
+          );
+        }
+      }
+    } catch {
+      alert('投票失敗，請稍後再試');
+    } finally {
+      setIsVoting(false);
     }
   };
 
@@ -291,13 +588,20 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     if (isJudgingRef.current) return;
     isJudgingRef.current = true;
     setIsJudging(true);
+    setJudgeError(null);
     setJudgeProgress(8);
 
     if (judgeProgressIntervalRef.current) {
       clearInterval(judgeProgressIntervalRef.current);
+      judgeProgressIntervalRef.current = null;
+    }
+    if (judgeDoneTimeoutRef.current) {
+      clearTimeout(judgeDoneTimeoutRef.current);
+      judgeDoneTimeoutRef.current = null;
     }
 
     judgeProgressIntervalRef.current = setInterval(() => {
+      if (!isMountedRef.current) return;
       setJudgeProgress((prev) => {
         if (prev >= 95) return prev;
         const step = Math.random() * 2 + 1;
@@ -305,34 +609,67 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       });
     }, 100);
 
-    const res = await judgeDebate(id);
+    try {
+      const res = await judgeDebate(id);
+      if (!isMountedRef.current) return;
 
-    if (judgeProgressIntervalRef.current) {
-      clearInterval(judgeProgressIntervalRef.current);
-    }
+      if (judgeProgressIntervalRef.current) {
+        clearInterval(judgeProgressIntervalRef.current);
+        judgeProgressIntervalRef.current = null;
+      }
 
-    if ('error' in res) {
+      if ('error' in res && res.error) {
+        isJudgingRef.current = false;
+        setIsJudging(false);
+        setJudgeProgress(0);
+        setJudgeError(res.error);
+      } else if ('result' in res && res.result) {
+        setJudgeProgress(100);
+        judgeDoneTimeoutRef.current = setTimeout(() => {
+          if (!isMountedRef.current) return;
+          isJudgingRef.current = false;
+          setIsJudging(false);
+          setJudgeError(null);
+          setRoom((prev) => (prev ? { ...prev, judge_result: res.result, winner: res.winner, status: 'judged' } : prev));
+          hasAutoOpenedJudgeRef.current = true;
+          setIsJudgeModalOpen(true);
+        }, 600);
+      } else {
+        // E.g. another process already claimed 'judging'; refresh room state cleanly
+        isJudgingRef.current = false;
+        setIsJudging(false);
+        const roomRes = await getRoom(id);
+        if (!isMountedRef.current) return;
+        if (roomRes.room) {
+          applyRoomData(roomRes.room as ExtendedRoomData);
+        }
+      }
+    } catch {
+      if (!isMountedRef.current) return;
+      if (judgeProgressIntervalRef.current) {
+        clearInterval(judgeProgressIntervalRef.current);
+        judgeProgressIntervalRef.current = null;
+      }
       isJudgingRef.current = false;
       setIsJudging(false);
       setJudgeProgress(0);
-      hasTriggeredJudgeRef.current = false;
-      alert(res.error);
-    } else {
-      setJudgeProgress(100);
-      setTimeout(() => {
-        isJudgingRef.current = false;
-        setIsJudging(false);
-        if (res.result) {
-          setRoom((prev) => (prev ? { ...prev, judge_result: res.result, winner: res.winner, status: 'judged' } : prev));
-        }
-        hasAutoOpenedJudgeRef.current = true;
-        setIsJudgeModalOpen(true);
-      }, 600);
+      setJudgeError('呼叫 AI 裁判時發生錯誤，請點擊重試');
     }
-  }, [id]);
+  }, [id, applyRoomData]);
 
+  // Only participants (pro/con) auto-trigger judgeDebate; never spectators
   useEffect(() => {
-    if (room?.status === 'completed' && !room?.judge_result && !isJudgingRef.current && !hasTriggeredJudgeRef.current) {
+    const canTriggerJudge = myRole === 'pro' || myRole === 'con';
+    const isCompletedStatus = room?.status === 'completed' || room?.status === 'finished';
+
+    if (
+      canTriggerJudge &&
+      isCompletedStatus &&
+      !room?.judge_result &&
+      !isJudgingRef.current &&
+      !hasTriggeredJudgeRef.current &&
+      !judgeError
+    ) {
       hasTriggeredJudgeRef.current = true;
       const timer = setTimeout(() => {
         handleJudge();
@@ -345,29 +682,51 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [room?.status, room?.judge_result, handleJudge]);
+  }, [room?.status, room?.judge_result, myRole, judgeError, handleJudge]);
 
   const handleJoin = async (stance: 'pro' | 'con') => {
+    if (isJoining) return;
+    const codeFromInput = inviteCodeInput.trim().toUpperCase();
+    const codeFromQuery = new URLSearchParams(window.location.search).get('code')?.trim().toUpperCase() || '';
+    const effectiveCode = codeFromInput || codeFromQuery || undefined;
+
+    if (room?.visibility === 'private' && !effectiveCode) {
+      setJoinError('請先輸入私人房間邀請碼');
+      return;
+    }
+
     setIsJoining(true);
-    const res = await joinRoom(id, stance);
-    if (res.error) {
-      alert(res.error);
-      setIsJoining(false);
-    } else {
-      // Refresh room
-      const roomRes = await getRoom(id);
-      if (roomRes.room) {
-        setRoom(roomRes.room);
-        myRoleRef.current = stance;
-        setMyRole(stance);
+    setJoinError(null);
+    try {
+      const res = await joinRoom(id, stance, effectiveCode);
+      if (res.error) {
+        setJoinError(res.error);
+      } else {
+        const [{ data: { user } }, roomRes, msgRes] = await Promise.all([
+          supabase.auth.getUser(),
+          getRoom(id),
+          getMessages(id),
+        ]);
+        setCurrentUserId(user?.id ?? null);
+        if (roomRes.room) {
+          applyRoomData(roomRes.room as ExtendedRoomData);
+        } else if (roomRes.error) {
+          setRoomError(roomRes.error);
+        }
+        if (msgRes.messages) {
+          setMessages((prev) => mergeMessages(prev, msgRes.messages));
+        }
       }
+    } catch {
+      setJoinError('加入房間失敗，請稍後再試');
+    } finally {
       setIsJoining(false);
     }
   };
 
   const handleCopyCode = () => {
     if (room?.invite_code && (myRole === 'pro' || myRole === 'con')) {
-      navigator.clipboard.writeText(room.invite_code);
+      navigator.clipboard?.writeText(room.invite_code).catch(() => {});
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2000);
     }
@@ -378,7 +737,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     if (navigator.share) {
       navigator.share({ title: '辯論房間', url }).catch(() => {});
     } else {
-      navigator.clipboard.writeText(url);
+      navigator.clipboard?.writeText(url).catch(() => {});
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
     }
@@ -405,17 +764,93 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           gain1.connect(ctx.destination);
           osc1.start(now);
           osc1.stop(now + 0.3);
+          setTimeout(() => {
+            ctx.close().catch(() => {});
+          }, 500);
         }
       } catch {}
     }
   };
 
-  if (!room) return <div className="p-20 text-center text-muted-foreground">載入中...</div>;
+  if (isLoadingRoom && !room && !roomError) {
+    return <div className="p-20 text-center text-muted-foreground">載入中...</div>;
+  }
+
+  if (!room) {
+    const isPrivateAccessError = Boolean(roomError?.includes('私人') || hasQueryCode);
+    return (
+      <div className="max-w-lg mx-auto my-12 md:my-20 px-4">
+        <div className="bg-background dark:bg-[#111111] rounded-[2rem] border border-gray-200 dark:border-gray-800 p-6 sm:p-8 shadow-sm text-center space-y-5">
+          <h2 className="text-2xl font-bold text-foreground font-display">
+            {isPrivateAccessError ? '私人辯論房間' : '無法載入房間'}
+          </h2>
+          <p className="text-sm text-muted-foreground">{roomError || '找不到該房間'}</p>
+
+          {isPrivateAccessError && (
+            <div className="space-y-4 pt-2 text-left">
+              <div>
+                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest mb-2">
+                  邀請碼
+                </label>
+                <input
+                  type="text"
+                  value={inviteCodeInput}
+                  onChange={(e) => {
+                    setInviteCodeInput(formatInviteCodeValue(e.target.value));
+                    if (joinError) setJoinError(null);
+                  }}
+                  placeholder="例如：ABC-DEF-GHI"
+                  maxLength={11}
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-muted text-foreground font-mono text-center tracking-widest text-base focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              {joinError && (
+                <p className="text-xs font-bold text-red-500 text-center">{joinError}</p>
+              )}
+
+              <div className="flex gap-3">
+                <button
+                  onClick={() => handleJoin('pro')}
+                  disabled={isJoining}
+                  className="flex-1 min-h-[44px] py-3 bg-primary hover:bg-primary/90 text-white text-sm font-bold rounded-full transition-colors disabled:opacity-50"
+                >
+                  {isJoining ? '加入中...' : '加入正方'}
+                </button>
+                <button
+                  onClick={() => handleJoin('con')}
+                  disabled={isJoining}
+                  className="flex-1 min-h-[44px] py-3 bg-gray-600 hover:bg-gray-700 text-white text-sm font-bold rounded-full transition-colors disabled:opacity-50"
+                >
+                  {isJoining ? '加入中...' : '加入反方'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="pt-2">
+            <Link
+              href="/debate"
+              className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 rounded-full bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-foreground text-sm font-bold transition-colors"
+            >
+              返回辯論大廳
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const currentTurn = room.current_turn;
   const phase = room.phase;
   const proVotes = room.spectator_pro_votes || 0;
   const conVotes = room.spectator_con_votes || 0;
+  const isWaitingPrivateSpectator =
+    room.status === 'waiting' && room.visibility === 'private' && myRole === 'spectator';
+  const showInlineInviteInput = isWaitingPrivateSpectator && (!hasQueryCode || Boolean(joinError));
+  const isPendingJudge =
+    (room.status === 'completed' || room.status === 'finished' || room.status === 'judging') &&
+    !room.judge_result;
 
   return (
     <div className="flex-grow w-full max-w-[100rem] mx-auto px-3 sm:px-6 md:px-12 py-3 md:py-10 h-[calc(100dvh-73px)] md:h-auto md:min-h-[calc(100dvh-73px)] font-sans flex flex-col overflow-hidden md:overflow-visible">
@@ -475,8 +910,10 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   {room.status === 'active' ? '進行中' : room.status === 'waiting' ? '等待中' : '已結束'}
                 </div>
               </div>
-              {room.description && (
-                <p className="text-xs md:text-base text-muted-foreground mt-1 md:mt-2 font-medium max-w-3xl line-clamp-1 md:line-clamp-none">{room.description}</p>
+              {(room.custom_topic_description || room.description) && (
+                <p className="text-xs md:text-base text-muted-foreground mt-1 md:mt-2 font-medium max-w-3xl line-clamp-1 md:line-clamp-none">
+                  {room.custom_topic_description || room.description}
+                </p>
               )}
             </div>
             <div className={`hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full text-[10px] font-bold tracking-widest uppercase border shrink-0 ${room.status === 'active' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'}`}>
@@ -518,6 +955,20 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             </div>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
+              {showInlineInviteInput && (
+                <input
+                  type="text"
+                  value={inviteCodeInput}
+                  onChange={(e) => {
+                    setInviteCodeInput(formatInviteCodeValue(e.target.value));
+                    if (joinError) setJoinError(null);
+                  }}
+                  placeholder="輸入邀請碼"
+                  maxLength={11}
+                  aria-label="私人房間邀請碼"
+                  className="w-32 px-2.5 min-h-[44px] rounded-full border border-gray-200 dark:border-gray-700 bg-muted text-foreground font-mono text-xs text-center tracking-wider focus:outline-none focus:border-primary"
+                />
+              )}
               {room.status === 'waiting' && !room.pro_user_id && myRole === 'spectator' && (
                 <button
                   onClick={() => handleJoin('pro')}
@@ -536,11 +987,19 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   {isJoining ? '加入中...' : '加入反方'}
                 </button>
               )}
-              {(isJudging || (room.status === 'completed' && !room.judge_result)) && (
+              {(isJudging || (isPendingJudge && !judgeError)) && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 text-primary rounded-full text-xs font-bold">
                   <span className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin"></span>
-                  評分 {Math.round(judgeProgress)}%
+                  {isJudging ? `評分 ${Math.round(judgeProgress)}%` : 'AI 評分中'}
                 </span>
+              )}
+              {judgeError && !isJudging && isPendingJudge && isParticipant && (
+                <button
+                  onClick={() => handleJudge()}
+                  className="px-3 min-h-[44px] bg-red-500 text-white text-xs font-bold rounded-full hover:bg-red-600 transition-colors whitespace-nowrap"
+                >
+                  重新評分
+                </button>
               )}
               {room.status === 'judged' && !isJudging && (
                 <button
@@ -558,6 +1017,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 <span>詳情與投票</span>
               </button>
             </div>
+            {joinError && (
+              <p className="w-full text-xs font-bold text-red-500 mt-1">{joinError}</p>
+            )}
           </div>
         </div>
       </div>
@@ -627,9 +1089,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             <div className="flex justify-between items-center px-1 mt-2 md:mt-3 text-xs font-bold text-muted-foreground">
               <span className="flex items-center gap-1">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                最少 10 字
+                最少 {minMessageLength} 字
               </span>
-              <span className={messageInput.length >= 10 ? 'text-primary' : ''}>{messageInput.length} 字</span>
+              <span className={messageInput.length >= minMessageLength ? 'text-primary' : ''}>{messageInput.length} 字</span>
             </div>
             <div className="px-1 mt-1.5 pt-1.5 md:mt-2 md:pt-2 border-t border-gray-100 dark:border-gray-800">
               <PostingTermsNotice variant="minimal" />
@@ -645,7 +1107,30 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               <svg className="w-6 h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
               辯論者
             </h3>
-            
+
+            {showInlineInviteInput && (
+              <div className="mb-4 p-4 rounded-2xl bg-muted/50 border border-gray-200 dark:border-gray-800 space-y-2">
+                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest">
+                  私人房間邀請碼
+                </label>
+                <input
+                  type="text"
+                  value={inviteCodeInput}
+                  onChange={(e) => {
+                    setInviteCodeInput(formatInviteCodeValue(e.target.value));
+                    if (joinError) setJoinError(null);
+                  }}
+                  placeholder="例如：ABC-DEF-GHI"
+                  maxLength={11}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-background text-foreground font-mono text-sm tracking-widest text-center focus:outline-none focus:border-primary"
+                />
+                {joinError && <p className="text-xs font-bold text-red-500">{joinError}</p>}
+              </div>
+            )}
+            {!showInlineInviteInput && joinError && (
+              <p className="mb-4 text-xs font-bold text-red-500">{joinError}</p>
+            )}
+
             <div className="flex flex-col gap-4">
               <div className={`flex items-center gap-4 p-5 rounded-3xl transition-all border ${currentTurn === 'pro' ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/50' : 'bg-muted/30 border-gray-200 dark:border-gray-800'}`}>
                 {room.pro_avatar_type === 'google' && room.pro_avatar_url ? (
@@ -733,51 +1218,102 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               </div>
             </div>
             
-            <div className="flex gap-4">
-              <button 
-                onClick={() => handleVote('pro')}
-                disabled={isVoted || myRole !== 'spectator'}
-                className="flex-1 bg-primary/10 hover:bg-primary/20 text-primary font-bold py-4 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border border-primary/20 disabled:opacity-50"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5" /></svg>
-                支持正方
-              </button>
-              <button 
-                onClick={() => handleVote('con')}
-                disabled={isVoted || myRole !== 'spectator'}
-                className="flex-1 bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-muted-foreground font-bold py-4 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border border-gray-200 dark:border-gray-700 disabled:opacity-50"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5" /></svg>
-                支持反方
-              </button>
-            </div>
-            
-            {/* AI Judge Scoring Progress Bar */}
-            {(isJudging || (room.status === 'completed' && !room.judge_result)) && (
-              <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800 animate-in fade-in">
-                <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-3xl p-6 shadow-sm">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
-                      <span className="text-sm font-bold text-foreground">AI 裁判評分中...</span>
-                    </div>
-                    <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
-                  </div>
-                  <div className="w-full h-3 bg-muted rounded-full overflow-hidden mb-3">
-                    <div 
-                      className="h-full bg-primary rounded-full transition-all duration-150 ease-linear" 
-                      style={{ width: `${judgeProgress}%` }}
-                    ></div>
-                  </div>
-                  <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
-                    <span className="animate-in fade-in zoom-in slide-in-from-bottom-2 duration-300">
-                      {judgeProgress < 30 && "正在整理雙方申論、質詢與結論紀錄..."}
-                      {judgeProgress >= 30 && judgeProgress < 70 && "AI 裁判正進行多面向嚴謹評比..."}
-                      {judgeProgress >= 70 && judgeProgress < 95 && "計算最終得分與撰寫評審講評中..."}
-                      {judgeProgress >= 95 && "評分完成！即將顯示結果..."}
-                    </span>
-                  </div>
+            {isParticipant ? (
+              <p className="text-xs font-bold text-muted-foreground text-center py-3 rounded-2xl bg-muted/40 border border-gray-200 dark:border-gray-800">
+                辯論雙方不參與觀眾投票
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex gap-4">
+                  <button 
+                    onClick={() => handleVote('pro')}
+                    disabled={isVoted || isVoting || isParticipant}
+                    className={`flex-1 font-bold py-4 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border disabled:opacity-50 ${
+                      userVote === 'pro'
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20'
+                    }`}
+                  >
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5" /></svg>
+                    {userVote === 'pro' ? '已投正方' : '支持正方'}
+                  </button>
+                  <button 
+                    onClick={() => handleVote('con')}
+                    disabled={isVoted || isVoting || isParticipant}
+                    className={`flex-1 font-bold py-4 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border disabled:opacity-50 ${
+                      userVote === 'con'
+                        ? 'bg-gray-700 text-white border-gray-700'
+                        : 'bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-muted-foreground border-gray-200 dark:border-gray-700'
+                    }`}
+                  >
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5" /></svg>
+                    {userVote === 'con' ? '已投反方' : '支持反方'}
+                  </button>
                 </div>
+                {userVote && (
+                  <p className="text-xs font-bold text-center text-primary">
+                    你已投票支持{userVote === 'pro' ? '正方' : '反方'}
+                  </p>
+                )}
+              </div>
+            )}
+            
+            {/* AI Judge Scoring Progress Bar / Error Retry */}
+            {(isJudging || isPendingJudge) && (
+              <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800 animate-in fade-in">
+                {judgeError && !isJudging ? (
+                  <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-3xl p-6 shadow-sm space-y-4">
+                    <p className="text-sm font-bold text-red-600 dark:text-red-400">{judgeError}</p>
+                    {isParticipant && (
+                      <button
+                        onClick={() => handleJudge()}
+                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-3 rounded-full text-sm transition-all shadow-sm"
+                      >
+                        重新評分
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-3xl p-6 shadow-sm">
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                        <span className="text-sm font-bold text-foreground">
+                          {isJudging ? 'AI 裁判評分中...' : '等待 AI 裁判評分結果...'}
+                        </span>
+                      </div>
+                      {isJudging && (
+                        <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
+                      )}
+                    </div>
+                    {isJudging && (
+                      <>
+                        <div className="w-full h-3 bg-muted rounded-full overflow-hidden mb-3">
+                          <div 
+                            className="h-full bg-primary rounded-full transition-all duration-150 ease-linear" 
+                            style={{ width: `${judgeProgress}%` }}
+                          ></div>
+                        </div>
+                        <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+                          <span className="animate-in fade-in zoom-in slide-in-from-bottom-2 duration-300">
+                            {judgeProgress < 30 && "正在整理雙方申論、質詢與結論紀錄..."}
+                            {judgeProgress >= 30 && judgeProgress < 70 && "AI 裁判正進行多面向嚴謹評比..."}
+                            {judgeProgress >= 70 && judgeProgress < 95 && "計算最終得分與撰寫評審講評中..."}
+                            {judgeProgress >= 95 && "評分完成！即將顯示結果..."}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                    {!isJudging && isParticipant && room.status === 'completed' && (
+                      <button
+                        onClick={() => handleJudge()}
+                        className="mt-3 w-full bg-primary hover:bg-primary/90 text-white font-bold py-2.5 rounded-full text-xs transition-all"
+                      >
+                        重新評分
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -810,6 +1346,29 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
+
+            {showInlineInviteInput && (
+              <div className="p-3.5 rounded-2xl bg-muted/50 border border-gray-200 dark:border-gray-800 space-y-2">
+                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest">
+                  私人房間邀請碼
+                </label>
+                <input
+                  type="text"
+                  value={inviteCodeInput}
+                  onChange={(e) => {
+                    setInviteCodeInput(formatInviteCodeValue(e.target.value));
+                    if (joinError) setJoinError(null);
+                  }}
+                  placeholder="例如：ABC-DEF-GHI"
+                  maxLength={11}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-background text-foreground font-mono text-sm tracking-widest text-center focus:outline-none focus:border-primary"
+                />
+                {joinError && <p className="text-xs font-bold text-red-500">{joinError}</p>}
+              </div>
+            )}
+            {!showInlineInviteInput && joinError && (
+              <p className="text-xs font-bold text-red-500">{joinError}</p>
+            )}
 
             {/* Debaters */}
             <div className="space-y-3">
@@ -889,38 +1448,87 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 <div className="h-full bg-primary transition-all duration-500" style={{ width: `${proVotes === 0 && conVotes === 0 ? 50 : (proVotes / (proVotes + conVotes)) * 100}%` }}></div>
                 <div className="h-full bg-gray-400 transition-all duration-500" style={{ width: `${proVotes === 0 && conVotes === 0 ? 50 : (conVotes / (proVotes + conVotes)) * 100}%` }}></div>
               </div>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => handleVote('pro')}
-                  disabled={isVoted || myRole !== 'spectator'}
-                  className="flex-1 bg-primary/10 hover:bg-primary/20 text-primary font-bold min-h-[44px] py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border border-primary/20 disabled:opacity-50"
-                >
-                  支持正方
-                </button>
-                <button
-                  onClick={() => handleVote('con')}
-                  disabled={isVoted || myRole !== 'spectator'}
-                  className="flex-1 bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-muted-foreground font-bold min-h-[44px] py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border border-gray-200 dark:border-gray-700 disabled:opacity-50"
-                >
-                  支持反方
-                </button>
-              </div>
+              {isParticipant ? (
+                <p className="text-xs font-bold text-muted-foreground text-center py-2.5 rounded-2xl bg-muted/40 border border-gray-200 dark:border-gray-800">
+                  辯論雙方不參與觀眾投票
+                </p>
+              ) : (
+                <>
+                  <div className="flex gap-3">
+                    <button
+                      onClick={() => handleVote('pro')}
+                      disabled={isVoted || isVoting || isParticipant}
+                      className={`flex-1 font-bold min-h-[44px] py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border disabled:opacity-50 ${
+                        userVote === 'pro'
+                          ? 'bg-primary text-white border-primary'
+                          : 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20'
+                      }`}
+                    >
+                      {userVote === 'pro' ? '已投正方' : '支持正方'}
+                    </button>
+                    <button
+                      onClick={() => handleVote('con')}
+                      disabled={isVoted || isVoting || isParticipant}
+                      className={`flex-1 font-bold min-h-[44px] py-3 rounded-2xl text-sm transition-colors flex items-center justify-center gap-2 border disabled:opacity-50 ${
+                        userVote === 'con'
+                          ? 'bg-gray-700 text-white border-gray-700'
+                          : 'bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-muted-foreground border-gray-200 dark:border-gray-700'
+                      }`}
+                    >
+                      {userVote === 'con' ? '已投反方' : '支持反方'}
+                    </button>
+                  </div>
+                  {userVote && (
+                    <p className="text-xs font-bold text-center text-primary">
+                      你已投票支持{userVote === 'pro' ? '正方' : '反方'}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
 
-            {/* AI Judge Progress */}
-            {(isJudging || (room.status === 'completed' && !room.judge_result)) && (
-              <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
-                    <span className="text-sm font-bold text-foreground">AI 裁判評分中...</span>
+            {/* AI Judge Progress / Error Retry */}
+            {(isJudging || isPendingJudge) && (
+              judgeError && !isJudging ? (
+                <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 rounded-2xl p-4 space-y-3">
+                  <p className="text-xs font-bold text-red-600 dark:text-red-400">{judgeError}</p>
+                  {isParticipant && (
+                    <button
+                      onClick={() => handleJudge()}
+                      className="w-full bg-primary hover:bg-primary/90 text-white font-bold min-h-[44px] py-2.5 rounded-full text-sm transition-all"
+                    >
+                      重新評分
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                      <span className="text-sm font-bold text-foreground">
+                        {isJudging ? 'AI 裁判評分中...' : '等待 AI 裁判評分結果...'}
+                      </span>
+                    </div>
+                    {isJudging && (
+                      <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
+                    )}
                   </div>
-                  <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
+                  {isJudging && (
+                    <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
+                      <div className="h-full bg-primary rounded-full transition-all duration-150 ease-linear" style={{ width: `${judgeProgress}%` }}></div>
+                    </div>
+                  )}
+                  {!isJudging && isParticipant && room.status === 'completed' && (
+                    <button
+                      onClick={() => handleJudge()}
+                      className="mt-3 w-full bg-primary hover:bg-primary/90 text-white font-bold min-h-[44px] py-2 rounded-full text-xs transition-all"
+                    >
+                      重新評分
+                    </button>
+                  )}
                 </div>
-                <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
-                  <div className="h-full bg-primary rounded-full transition-all duration-150 ease-linear" style={{ width: `${judgeProgress}%` }}></div>
-                </div>
-              </div>
+              )
             )}
 
             {/* View Judge Result */}
@@ -995,7 +1603,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               <div className="flex items-center gap-3 mb-4">
                 <h4 className="text-[10px] font-bold text-muted-foreground uppercase tracking-[0.2em]">觀眾票選獎</h4>
                 <span className="px-4 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-[10px] font-bold uppercase tracking-widest">
-                  {proVotes >= conVotes ? '正方' : '反方'}
+                  {proVotes > conVotes ? '正方' : conVotes > proVotes ? '反方' : '平手'}
                 </span>
               </div>
               <div className="text-sm font-medium text-muted-foreground">

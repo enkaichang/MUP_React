@@ -59,6 +59,9 @@ export async function createAsyncDebatePost(
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) return { error: 'Not authenticated' };
+  if (!articleId || typeof articleId !== 'string') {
+    return { error: '無效的文章 ID' };
+  }
 
   const trimmedTitle = typeof title === 'string' ? title.trim() : '';
   const trimmedContent = typeof content === 'string' ? content.trim() : '';
@@ -73,13 +76,41 @@ export async function createAsyncDebatePost(
     return { error: '無效的立場' };
   }
 
+  const supabaseAdmin = createAdminClient();
+  const { data: article, error: articleError } = await supabaseAdmin
+    .from('articles')
+    .select('id, disabled')
+    .eq('id', articleId)
+    .maybeSingle();
+
+  if (articleError || !article || article.disabled === true) {
+    return { error: '找不到此議題文章或文章已停用' };
+  }
+
+  const normalizedParentId = typeof parentPostId === 'string' && parentPostId.trim() ? parentPostId.trim() : null;
+  if (normalizedParentId) {
+    const { data: parentPost, error: parentError } = await supabaseAdmin
+      .from('async_debate_posts')
+      .select('id, article_id')
+      .eq('id', normalizedParentId)
+      .maybeSingle();
+
+    if (parentError || !parentPost) {
+      return { error: '找不到要回覆的原論述' };
+    }
+    if (parentPost.article_id !== articleId) {
+      return { error: '無法跨議題回覆論述' };
+    }
+  }
+
   const newPost = {
     article_id: articleId,
     user_id: user.id,
     title: trimmedTitle,
     content: trimmedContent,
     stance,
-    parent_post_id: parentPostId
+    parent_post_id: normalizedParentId,
+    liked_by_users: [] as string[],
   };
 
   const { data, error } = await supabase
@@ -101,36 +132,29 @@ export async function likeAsyncDebatePost(postId: string) {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) return { error: 'Not authenticated' };
-
-  const { data: post, error: fetchError } = await supabase
-    .from('async_debate_posts')
-    .select('liked_by_users')
-    .eq('id', postId)
-    .single();
-
-  if (fetchError || !post) return { error: 'Post not found' };
-
-  const currentLikes = Array.isArray(post.liked_by_users) ? post.liked_by_users : [];
-  let newLikes = [...currentLikes];
-
-  if (newLikes.includes(user.id)) {
-    newLikes = newLikes.filter(uid => uid !== user.id);
-  } else {
-    newLikes.push(user.id);
-  }
+  if (!postId || typeof postId !== 'string') return { error: 'Invalid post ID' };
 
   const supabaseAdmin = createAdminClient();
-  const { error } = await supabaseAdmin
-    .from('async_debate_posts')
-    .update({ liked_by_users: newLikes })
-    .eq('id', postId);
+  const { data: rpcData, error } = await supabaseAdmin.rpc('toggle_async_debate_like', {
+    p_post_id: postId,
+    p_user_id: user.id,
+  });
 
-  if (error) {
+  if (error || !rpcData) {
     console.error('Error liking async debate post:', error);
     return { error: '操作失敗，請稍後再試' };
   }
 
-  return { success: true };
+  const result = rpcData as { liked?: boolean; liked_by_users?: string[]; error?: string };
+  if (result.error) {
+    return { error: result.error };
+  }
+
+  return {
+    success: true,
+    liked: Boolean(result.liked),
+    liked_by_users: Array.isArray(result.liked_by_users) ? result.liked_by_users : [],
+  };
 }
 
 export async function deleteAsyncDebatePost(postId: string) {

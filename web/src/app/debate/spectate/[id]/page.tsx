@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, use } from 'react';
+import { useState, useEffect, useRef, use, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
 import {
@@ -14,71 +14,238 @@ import ScoreRadarChart from '@/components/ScoreRadarChart';
 
 function formatModelName(modelStr?: string) {
   if (!modelStr) return 'AI 裁判';
+  if (modelStr.includes('gemini-4-hydrogen')) return 'Gemini 4 Hydrogen';
+  if (modelStr.includes('gemini-3.8-flash')) return 'Gemini 3.8 Flash';
+  if (modelStr.includes('gemini-3.5-flash-lite')) return 'Gemini 3.5 Flash-Lite';
   if (modelStr.includes('gpt-oss')) return 'GPT-OSS 120B';
   if (modelStr.includes('nemotron')) return 'NVIDIA Nemotron 120B';
   if (modelStr.includes('gemma')) return 'Google Gemma 4 31B';
   return modelStr;
 }
 
+function mergeMessages(existing: DebateMessageData[], incoming: DebateMessageData[]): DebateMessageData[] {
+  const byId = new Map<number, DebateMessageData>();
+  for (const m of existing) {
+    if (m && typeof m.id === 'number') byId.set(m.id, m);
+  }
+  for (const m of incoming) {
+    if (m && typeof m.id === 'number') byId.set(m.id, m);
+  }
+  return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+}
+
+type ExtendedRoomData = DebateRoomData & {
+  user_vote?: 'pro' | 'con' | null;
+  server_now?: string;
+};
+
 export default function DebateSpectateRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [room, setRoom] = useState<DebateRoomData | null>(null);
+  const [room, setRoom] = useState<ExtendedRoomData | null>(null);
+  const [roomError, setRoomError] = useState<string | null>(null);
+  const [isLoadingRoom, setIsLoadingRoom] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DebateMessageData[]>([]);
-  const [currentTurn, setCurrentTurn] = useState<'pro' | 'con' | null>(null);
-  
-  const [proVotes, setProVotes] = useState(0);
-  const [conVotes, setConVotes] = useState(0);
-  const [spectators] = useState(12);
-  const [isVoted, setIsVoted] = useState(false);
+
+  const [userVote, setUserVote] = useState<'pro' | 'con' | null>(null);
+  const [isVoting, setIsVoting] = useState(false);
   const [showVoteFeedback, setShowVoteFeedback] = useState(false);
 
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   const hasAutoOpenedJudgeRef = useRef(false);
-  
+
   // Floating reactions
-  const [reactions, setReactions] = useState<{id: number, emoji: string, left: number}[]>([]);
+  const [reactions, setReactions] = useState<{ id: number; emoji: string; left: number }[]>([]);
   const reactionIdCounter = useRef(0);
+  const reactionTimeoutsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const voteFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
 
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   useEffect(() => {
-    async function init() {
-      const roomRes = await getRoom(id);
-      if (roomRes.room) {
-        setRoom(roomRes.room);
-        setCurrentTurn(roomRes.room.current_turn);
-        setProVotes(roomRes.room.spectator_pro_votes || 0);
-        setConVotes(roomRes.room.spectator_con_votes || 0);
+    const reactionTimeouts = reactionTimeoutsRef.current;
+    return () => {
+      reactionTimeouts.forEach((timer) => clearTimeout(timer));
+      reactionTimeouts.clear();
+      if (voteFeedbackTimerRef.current) {
+        clearTimeout(voteFeedbackTimerRef.current);
+        voteFeedbackTimerRef.current = null;
       }
-      
-      const msgRes = await getMessages(id);
+    };
+  }, []);
+
+  const applyRoomData = useCallback((nextRoom: ExtendedRoomData) => {
+    setRoom(nextRoom);
+    setRoomError(null);
+    if (nextRoom.user_vote !== undefined) {
+      setUserVote(nextRoom.user_vote ?? null);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let hasSubscribedOnce = false;
+    let needsResync = false;
+
+    hasAutoOpenedJudgeRef.current = false;
+
+    const resyncRoomAndMessages = async () => {
+      const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+      if (cancelled) return;
+      if (roomRes.room) {
+        applyRoomData(roomRes.room as ExtendedRoomData);
+      }
       if (msgRes.messages) {
-        setMessages(msgRes.messages);
+        setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+      }
+    };
+
+    async function init() {
+      await Promise.resolve();
+      if (cancelled) return;
+      setRoomError(null);
+      setIsLoadingRoom(true);
+      setUserVote(null);
+      try {
+        const [{ data: { user } }, roomRes, msgRes] = await Promise.all([
+          supabase.auth.getUser(),
+          getRoom(id),
+          getMessages(id),
+        ]);
+        if (cancelled) return;
+        setCurrentUserId(user?.id ?? null);
+
+        if (roomRes.room) {
+          applyRoomData(roomRes.room as ExtendedRoomData);
+        } else {
+          setRoom(null);
+          setRoomError(roomRes.error || '找不到該房間');
+        }
+
+        if (msgRes.messages) {
+          setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+        }
+      } catch {
+        if (!cancelled) {
+          setRoom(null);
+          setRoomError('載入旁觀房間失敗，請稍後再試');
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingRoom(false);
+        }
       }
     }
     init();
 
     const channel = supabase
-      .channel(`room:${id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'debate_messages', filter: `room_id=eq.${id}` }, (payload) => {
-         const newMessage = payload.new as DebateMessageData;
-         setMessages(prev => (prev.some(m => m.id === newMessage.id) ? prev : [...prev, newMessage]));
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` }, async (payload) => {
-         const updated = await getRoom(id);
-         const newRoom = updated.room ? updated.room : (payload.new as DebateRoomData);
-         setRoom(newRoom);
-         setCurrentTurn(newRoom.current_turn);
-         setProVotes(newRoom.spectator_pro_votes || 0);
-         setConVotes(newRoom.spectator_con_votes || 0);
-      })
-      .subscribe();
+      .channel(`spectate_room:${id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'debate_messages', filter: `room_id=eq.${id}` },
+        (payload) => {
+          if (cancelled) return;
+          const newMessage = payload.new as DebateMessageData;
+          if (!newMessage || typeof newMessage.id !== 'number') return;
+          setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), [newMessage]));
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` },
+        async (payload) => {
+          const updated = await getRoom(id);
+          if (cancelled) return;
+          if (updated.room) {
+            applyRoomData(updated.room as ExtendedRoomData);
+          } else if (payload.new) {
+            const raw = payload.new as Partial<ExtendedRoomData>;
+            setRoom((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: raw.status ?? prev.status,
+                    current_turn: raw.current_turn !== undefined ? raw.current_turn : prev.current_turn,
+                    turn_end_at: raw.turn_end_at !== undefined ? raw.turn_end_at : prev.turn_end_at,
+                    phase: raw.phase !== undefined ? raw.phase : prev.phase,
+                    winner: raw.winner !== undefined ? raw.winner : prev.winner,
+                    pro_user_id: raw.pro_user_id !== undefined ? raw.pro_user_id : prev.pro_user_id,
+                    con_user_id: raw.con_user_id !== undefined ? raw.con_user_id : prev.con_user_id,
+                  }
+                : prev
+            );
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'debate_judgments', filter: `room_id=eq.${id}` },
+        async (payload) => {
+          if (cancelled) return;
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            const raw = payload.new as {
+              spectator_pro_votes?: number | null;
+              spectator_con_votes?: number | null;
+            };
+            if (
+              typeof raw.spectator_pro_votes === 'number' ||
+              typeof raw.spectator_con_votes === 'number'
+            ) {
+              setRoom((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      spectator_pro_votes:
+                        typeof raw.spectator_pro_votes === 'number'
+                          ? raw.spectator_pro_votes
+                          : prev.spectator_pro_votes,
+                      spectator_con_votes:
+                        typeof raw.spectator_con_votes === 'number'
+                          ? raw.spectator_con_votes
+                          : prev.spectator_con_votes,
+                    }
+                  : prev
+              );
+            }
+          }
+          const updated = await getRoom(id);
+          if (cancelled) return;
+          if (updated.room) {
+            applyRoomData(updated.room as ExtendedRoomData);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (cancelled) return;
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          needsResync = true;
+          if (status === 'CHANNEL_ERROR') {
+            resyncRoomAndMessages();
+          }
+        } else if (status === 'SUBSCRIBED') {
+          if (!hasSubscribedOnce) {
+            hasSubscribedOnce = true;
+          } else if (needsResync) {
+            needsResync = false;
+            resyncRoomAndMessages();
+          } else {
+            resyncRoomAndMessages();
+          }
+        }
+      });
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [id, supabase]);
+  }, [id, supabase, applyRoomData]);
+
+  useEffect(() => {
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+    }
+  }, [messages]);
 
   useEffect(() => {
     if (room?.judge_result && !hasAutoOpenedJudgeRef.current) {
@@ -90,37 +257,102 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
     }
   }, [room?.judge_result]);
 
+  const myRole: 'pro' | 'con' | 'spectator' = useMemo(() => {
+    if (!currentUserId || !room) return 'spectator';
+    if (room.pro_user_id === currentUserId) return 'pro';
+    if (room.con_user_id === currentUserId) return 'con';
+    return 'spectator';
+  }, [currentUserId, room]);
+
+  const isParticipant = myRole === 'pro' || myRole === 'con';
+  const isVoted = userVote !== null;
+
   const handleVote = async (stance: 'pro' | 'con') => {
-    if (isVoted) return;
-    setIsVoted(true);
-    const res = await castSpectatorVote(id, stance);
-    if (res.error) {
-      alert(res.error);
-      setIsVoted(false);
-    } else {
-      if ('spectator_pro_votes' in res) {
-        setProVotes(res.spectator_pro_votes);
-        setConVotes(res.spectator_con_votes);
+    if (isVoted || isVoting || isParticipant) return;
+    setIsVoting(true);
+    try {
+      const res = await castSpectatorVote(id, stance);
+      if (res.error) {
+        alert(res.error);
+      } else {
+        setUserVote(stance);
+        if ('spectator_pro_votes' in res) {
+          setRoom((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  spectator_pro_votes: res.spectator_pro_votes,
+                  spectator_con_votes: res.spectator_con_votes,
+                }
+              : prev
+          );
+        }
+        setShowVoteFeedback(true);
+        if (voteFeedbackTimerRef.current) {
+          clearTimeout(voteFeedbackTimerRef.current);
+        }
+        voteFeedbackTimerRef.current = setTimeout(() => {
+          setShowVoteFeedback(false);
+        }, 3000);
       }
-      setShowVoteFeedback(true);
-      setTimeout(() => setShowVoteFeedback(false), 3000);
+    } catch {
+      alert('投票失敗，請稍後再試');
+    } finally {
+      setIsVoting(false);
     }
   };
 
   const sendReaction = (emoji: string) => {
     const newId = reactionIdCounter.current++;
     const left = Math.random() * 80 + 10; // 10% to 90%
-    setReactions(prev => [...prev, { id: newId, emoji, left }]);
-    
-    // Remove after animation (usually 2s)
-    setTimeout(() => {
-      setReactions(prev => prev.filter(r => r.id !== newId));
+    setReactions((prev) => [...prev, { id: newId, emoji, left }]);
+
+    const timer = setTimeout(() => {
+      reactionTimeoutsRef.current.delete(timer);
+      setReactions((prev) => prev.filter((r) => r.id !== newId));
     }, 2000);
+    reactionTimeoutsRef.current.add(timer);
   };
 
+  if (isLoadingRoom && !room && !roomError) {
+    return (
+      <div className="p-20 text-center text-gray-500 dark:text-gray-400 font-bold">
+        載入旁觀房間中...
+      </div>
+    );
+  }
+
+  if (!room) {
+    return (
+      <div className="max-w-lg mx-auto my-16 px-4 text-center">
+        <div className="bg-white dark:bg-zinc-900 rounded-3xl border border-gray-200 dark:border-zinc-800 p-8 shadow-sm space-y-4">
+          <h2 className="text-xl font-black text-gray-900 dark:text-white">無法進入旁觀房間</h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{roomError || '找不到該房間'}</p>
+          <Link
+            href="/debate/spectate"
+            className="inline-flex items-center justify-center min-h-[44px] px-6 py-2.5 bg-primary hover:bg-secondary text-white text-sm font-bold rounded-full transition-colors"
+          >
+            返回旁觀列表
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const currentTurn = room.current_turn;
+  const proVotes = room.spectator_pro_votes || 0;
+  const conVotes = room.spectator_con_votes || 0;
   const totalVotes = proVotes + conVotes;
   const proPercent = totalVotes > 0 ? (proVotes / totalVotes) * 100 : 50;
   const conPercent = totalVotes > 0 ? (conVotes / totalVotes) * 100 : 50;
+  const statusLabel =
+    room.status === 'active'
+      ? '進行中'
+      : room.status === 'waiting'
+      ? '等待中'
+      : room.status === 'judging'
+      ? '評分中'
+      : '已結束';
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 md:px-6 py-3 md:py-6 h-[calc(100dvh-73px)] bg-gray-50 dark:bg-black font-sans flex flex-col relative overflow-hidden">
@@ -130,10 +362,16 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           <Link href="/debate/spectate" aria-label="返回旁觀列表" className="text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors flex items-center justify-center min-w-[44px] min-h-[44px] -ml-2 flex-shrink-0">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
           </Link>
-          <span className="text-xs font-bold bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-gray-400 px-2.5 py-1 rounded-full hidden sm:inline-block truncate max-w-[110px] md:max-w-[180px]">議題 #{id}</span>
-          <span className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 flex-shrink-0">
-            <svg className="w-3 h-3 animate-pulse" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
-            <span className="hidden sm:inline">進行中</span>
+          <span className="text-xs font-bold bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-gray-400 px-2.5 py-1 rounded-full hidden sm:inline-block truncate max-w-[140px] md:max-w-[220px]">
+            {room.custom_topic_title || `議題 #${id}`}
+          </span>
+          <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold flex-shrink-0 ${
+            room.status === 'active'
+              ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+              : 'bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-gray-400'
+          }`}>
+            <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
+            <span className="hidden sm:inline">{statusLabel}</span>
           </span>
           {room?.judge_result && (
             <button
@@ -230,7 +468,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
             <span className="text-xs md:text-sm font-bold text-blue-600">正方 {proVotes}票</span>
             <span className="text-xs md:text-sm text-gray-500 font-bold flex items-center gap-1">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-              {spectators} 人旁觀
+              旁觀投票總數 {totalVotes} 票
             </span>
             <span className="text-xs md:text-sm font-bold text-gray-600 dark:text-gray-400">反方 {conVotes}票</span>
           </div>
@@ -240,31 +478,45 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
             <div className="h-full bg-gray-500 transition-all duration-500" style={{ width: `${conPercent}%` }}></div>
           </div>
           
-          <div className="flex flex-row gap-2">
-            <button 
-              onClick={() => handleVote('pro')}
-              disabled={isVoted}
-              className="flex-1 text-xs md:text-sm min-h-[44px] py-2 px-3 flex items-center justify-center gap-1.5 rounded-xl font-bold transition-all duration-300 border border-blue-600 text-blue-600 hover:bg-blue-600 hover:text-white disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-blue-600"
-            >
-              <svg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5" /></svg>
-              <span className="hidden sm:inline">支持正方</span>
-              <span className="sm:hidden">正方</span>
-            </button>
-            <button 
-              onClick={() => handleVote('con')}
-              disabled={isVoted}
-              className="flex-1 text-xs md:text-sm min-h-[44px] py-2 px-3 flex items-center justify-center gap-1.5 rounded-xl font-bold transition-all duration-300 border border-gray-600 text-gray-600 hover:bg-gray-600 hover:text-white dark:border-gray-400 dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-white disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-gray-600 dark:disabled:hover:text-gray-400"
-            >
-              <svg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5" /></svg>
-              <span className="hidden sm:inline">支持反方</span>
-              <span className="sm:hidden">反方</span>
-            </button>
-          </div>
+          {isParticipant ? (
+            <p className="text-center text-xs font-bold text-gray-500 dark:text-gray-400 py-2.5 rounded-xl bg-gray-50 dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700">
+              你是本場辯論的{myRole === 'pro' ? '正方' : '反方'}參與者，無法進行觀眾投票
+            </p>
+          ) : (
+            <div className="flex flex-row gap-2">
+              <button 
+                onClick={() => handleVote('pro')}
+                disabled={isVoted || isVoting || isParticipant}
+                className={`flex-1 text-xs md:text-sm min-h-[44px] py-2 px-3 flex items-center justify-center gap-1.5 rounded-xl font-bold transition-all duration-300 border disabled:opacity-50 ${
+                  userVote === 'pro'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'border-blue-600 text-blue-600 hover:bg-blue-600 hover:text-white disabled:hover:bg-transparent disabled:hover:text-blue-600'
+                }`}
+              >
+                <svg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5" /></svg>
+                <span className="hidden sm:inline">{userVote === 'pro' ? '已投正方' : '支持正方'}</span>
+                <span className="sm:hidden">{userVote === 'pro' ? '已投正方' : '正方'}</span>
+              </button>
+              <button 
+                onClick={() => handleVote('con')}
+                disabled={isVoted || isVoting || isParticipant}
+                className={`flex-1 text-xs md:text-sm min-h-[44px] py-2 px-3 flex items-center justify-center gap-1.5 rounded-xl font-bold transition-all duration-300 border disabled:opacity-50 ${
+                  userVote === 'con'
+                    ? 'bg-gray-600 text-white border-gray-600'
+                    : 'border-gray-600 text-gray-600 hover:bg-gray-600 hover:text-white dark:border-gray-400 dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-white disabled:hover:bg-transparent disabled:hover:text-gray-600 dark:disabled:hover:text-gray-400'
+                }`}
+              >
+                <svg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5" /></svg>
+                <span className="hidden sm:inline">{userVote === 'con' ? '已投反方' : '支持反方'}</span>
+                <span className="sm:hidden">{userVote === 'con' ? '已投反方' : '反方'}</span>
+              </button>
+            </div>
+          )}
           
-          {showVoteFeedback && (
+          {(showVoteFeedback || (userVote && !isParticipant)) && (
             <div className="text-center text-xs text-blue-600 dark:text-blue-400 mt-2 font-bold animate-in fade-in flex items-center justify-center gap-1">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-              已投票
+              已投票（支持{userVote === 'pro' ? '正方' : '反方'}）
             </div>
           )}
 

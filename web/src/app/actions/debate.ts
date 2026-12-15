@@ -50,7 +50,20 @@ export interface DebateRoomData {
   con_avatar_value?: string;
   spectator_pro_votes?: number;
   spectator_con_votes?: number;
+  user_vote?: 'pro' | 'con' | null;
+  server_now?: string;
   judge_result?: DebateJudgeResult;
+}
+
+export interface ActivePublicRoomData {
+  id: string;
+  topic_id: string | null;
+  custom_topic_title: string | null;
+  pro_username: string;
+  con_username: string;
+  current_turn: string | null;
+  phase: string | null;
+  status: string;
 }
 
 export interface DebateMessageData {
@@ -74,8 +87,9 @@ interface DebateJudgmentRow {
   judged_at?: string | null;
 }
 
-type JudgeDebateResponse =
-  | { success: true; result: DebateJudgeResult; winner: string }
+export type JudgeDebateResponse =
+  | { success: true; result: DebateJudgeResult; winner: string; pending?: false }
+  | { success: true; pending: true; message: string }
   | { error: string };
 
 // Helper to convert room ID to invite code
@@ -177,6 +191,7 @@ export async function joinMatchmakingQueue(stance: 'pro' | 'con') {
         .eq('status', 'waiting')
         .eq('visibility', 'public')
         .is(targetColumn, null)
+        .not(opponentColumn, 'is', null)
         .select()
         .single();
 
@@ -206,13 +221,14 @@ export async function joinMatchmakingQueue(stance: 'pro' | 'con') {
 }
 
 // Join room by ID (from waiting list)
-export async function joinRoom(roomId: string, stance: 'pro' | 'con') {
+export async function joinRoom(roomId: string, stance: 'pro' | 'con', inviteCode?: string) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return { error: '請先登入' };
     if (stance !== 'pro' && stance !== 'con') return { error: '無效的立場' };
     
     const targetColumn = stance === 'pro' ? 'pro_user_id' : 'con_user_id';
+    const opponentColumn = stance === 'pro' ? 'con_user_id' : 'pro_user_id';
     const supabaseAdmin = createAdminClient();
     
     const { data: room, error: roomError } = await supabaseAdmin
@@ -223,10 +239,26 @@ export async function joinRoom(roomId: string, stance: 'pro' | 'con') {
         
     if (roomError || !room) return { error: '找不到該房間' };
     if (room.status !== 'waiting') return { error: '該房間已開始或結束' };
+
+    if (room.visibility === 'private') {
+      const normalizedInput = typeof inviteCode === 'string' ? inviteCode.trim().toUpperCase() : '';
+      if (!normalizedInput) {
+        return { error: '加入私人房間需要輸入邀請碼' };
+      }
+      const expectedCode = await roomIdToInviteCode(room.id);
+      const storedCode = typeof (room as DebateRoomData).invite_code === 'string'
+        ? (room as DebateRoomData).invite_code!.trim().toUpperCase()
+        : '';
+      if (normalizedInput !== expectedCode && (!storedCode || normalizedInput !== storedCode)) {
+        return { error: '邀請碼錯誤或無效' };
+      }
+    }
+
     if (room.pro_user_id === user.id || room.con_user_id === user.id) {
         return { error: '不能加入自己建立的房間' };
     }
     if (room[targetColumn] !== null) return { error: '該位置已被佔用' };
+    if (!room[opponentColumn]) return { error: '對手尚未就位，無法開始辯論' };
     
     const updates: Record<string, string | null> = {
       status: 'active',
@@ -241,6 +273,7 @@ export async function joinRoom(roomId: string, stance: 'pro' | 'con') {
       .eq('id', roomId)
       .eq('status', 'waiting')
       .is(targetColumn, null)
+      .not(opponentColumn, 'is', null)
       .select()
       .single();
 
@@ -290,7 +323,12 @@ export async function getRoomByInviteCode(code: string) {
 }
 
 // Get Room Data
-export async function getRoom(roomId: string): Promise<{ room: DebateRoomData | null; error: string | null }> {
+export async function getRoom(roomId: string): Promise<{
+  room: DebateRoomData | null;
+  error: string | null;
+  user_vote?: 'pro' | 'con' | null;
+  server_now?: string;
+}> {
   const supabase = await createClient();
   const { data: rawRoom, error } = await supabase
     .from('debate_rooms')
@@ -318,66 +356,64 @@ export async function getRoom(roomId: string): Promise<{ room: DebateRoomData | 
     delete room.invite_code;
   }
 
-  // Fetch public usernames via admin client (compatible with restricted public.users RLS)
+  // Fetch public usernames, avatars, judgment, and current user's vote concurrently
   const supabaseAdmin = createAdminClient();
-  if (room.pro_user_id) {
-    const { data: proUser } = await supabaseAdmin
-      .from('users')
-      .select('username')
-      .eq('user_id', room.pro_user_id)
-      .single();
-    if (proUser) {
-      room.pro_username = proUser.username;
+  const userIds = [room.pro_user_id, room.con_user_id].filter((uid): uid is string => Boolean(uid));
+
+  const fetchAvatarsPromise = (async () => {
+    try {
+      const { getUserAvatarMetadata } = await import('@/app/actions/user');
+      const [proMeta, conMeta] = await Promise.all([
+        room.pro_user_id ? getUserAvatarMetadata(room.pro_user_id) : Promise.resolve(null),
+        room.con_user_id ? getUserAvatarMetadata(room.con_user_id) : Promise.resolve(null),
+      ]);
+      return { proMeta, conMeta };
+    } catch (e) {
+      console.error("Error fetching avatars in getRoom:", e);
+      return { proMeta: null, conMeta: null };
+    }
+  })();
+
+  const [usersRes, avatarsRes, judgmentRes, userVoteRes] = await Promise.all([
+    userIds.length > 0
+      ? supabaseAdmin.from('users').select('user_id, username').in('user_id', userIds)
+      : Promise.resolve({ data: [] as Array<{ user_id: string; username: string }> }),
+    fetchAvatarsPromise,
+    supabaseAdmin.from('debate_judgments').select('*').eq('room_id', roomId).maybeSingle(),
+    user
+      ? supabaseAdmin
+          .from('debate_spectator_votes')
+          .select('stance')
+          .eq('room_id', roomId)
+          .eq('user_id', user.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+
+  if (usersRes.data) {
+    for (const u of usersRes.data) {
+      if (u.user_id === room.pro_user_id) room.pro_username = u.username;
+      if (u.user_id === room.con_user_id) room.con_username = u.username;
     }
   }
-  if (room.con_user_id) {
-    const { data: conUser } = await supabaseAdmin
-      .from('users')
-      .select('username')
-      .eq('user_id', room.con_user_id)
-      .single();
-    if (conUser) {
-      room.con_username = conUser.username;
-    }
+
+  if (avatarsRes.proMeta) {
+    room.pro_avatar_url = avatarsRes.proMeta.avatar_url;
+    room.pro_avatar_type = avatarsRes.proMeta.avatar_type;
+    room.pro_avatar_value = avatarsRes.proMeta.avatar_value;
+  }
+  if (avatarsRes.conMeta) {
+    room.con_avatar_url = avatarsRes.conMeta.avatar_url;
+    room.con_avatar_type = avatarsRes.conMeta.avatar_type;
+    room.con_avatar_value = avatarsRes.conMeta.avatar_value;
   }
 
-  try {
-    const { getUserAvatarMetadata } = await import('@/app/actions/user');
-    
-    if (room.pro_user_id) {
-      const meta = await getUserAvatarMetadata(room.pro_user_id);
-      if (meta) {
-         room.pro_avatar_url = meta.avatar_url;
-         room.pro_avatar_type = meta.avatar_type;
-         room.pro_avatar_value = meta.avatar_value;
-      }
-    }
-    
-    if (room.con_user_id) {
-      const meta = await getUserAvatarMetadata(room.con_user_id);
-      if (meta) {
-         room.con_avatar_url = meta.avatar_url;
-         room.con_avatar_type = meta.avatar_type;
-         room.con_avatar_value = meta.avatar_value;
-      }
-    }
-  } catch (e) {
-    console.error("Error fetching avatars in getRoom:", e);
-  }
-
-  // Fetch spectator votes & judgment from debate_judgments
-  const { data: judgmentData } = await supabaseAdmin
-    .from('debate_judgments')
-    .select('*')
-    .eq('room_id', roomId)
-    .maybeSingle();
-
-  const judgment = judgmentData as DebateJudgmentRow | null;
+  const judgment = judgmentRes.data as DebateJudgmentRow | null;
   if (judgment) {
     room.spectator_pro_votes = judgment.spectator_pro_votes ?? room.spectator_pro_votes ?? 0;
     room.spectator_con_votes = judgment.spectator_con_votes ?? room.spectator_con_votes ?? 0;
 
-    if ((room.status === 'judged' || room.status === 'completed') && judgment.winner && !room.judge_result) {
+    if ((room.status === 'judged' || room.status === 'completed' || room.status === 'judging') && judgment.winner && !room.judge_result) {
       let scoresObj: DebateScores | null = null;
       if (typeof judgment.ai_scores === 'string') {
         try {
@@ -398,7 +434,13 @@ export async function getRoom(roomId: string): Promise<{ room: DebateRoomData | 
     }
   }
 
-  return { room, error: null };
+  const rawVoteStance = (userVoteRes.data as { stance?: string } | null)?.stance;
+  const userVote: 'pro' | 'con' | null = rawVoteStance === 'pro' || rawVoteStance === 'con' ? rawVoteStance : null;
+  const serverNow = new Date().toISOString();
+  room.user_vote = userVote;
+  room.server_now = serverNow;
+
+  return { room, error: null, user_vote: userVote, server_now: serverNow };
 }
 
 // Get Messages
@@ -499,9 +541,6 @@ async function parseMessageBadges(messages: DebateMessageData[]) {
             conQCount++;
           } else {
             conACount++;
-            if (conACount >= 10) {
-              crossQuestioner = 'con';
-            }
           }
         }
       } else {
@@ -532,13 +571,37 @@ async function parseMessageBadges(messages: DebateMessageData[]) {
   };
 }
 
-async function advanceTurn(roomId: string, currentRole: 'pro' | 'con', isEndTurn = false) {
+const TURN_GRACE_MS = 5000;
+
+async function advanceTurn(
+  roomId: string,
+  currentRole: 'pro' | 'con',
+  isEndTurn = false,
+  options?: { expectedTurnEndAt?: string | null; timeoutMessage?: string }
+): Promise<{ success: true } | { error: string; conflict?: boolean }> {
   const supabaseAdmin = createAdminClient();
-  const { data: messages } = await supabaseAdmin.from('debate_messages').select('*').eq('room_id', roomId).order('id', { ascending: true });
+  const { data: messages, error: msgFetchError } = await supabaseAdmin
+    .from('debate_messages')
+    .select('*')
+    .eq('room_id', roomId)
+    .order('id', { ascending: true });
+  if (msgFetchError) {
+    console.error('advanceTurn messages fetch error:', msgFetchError);
+    return { error: '讀取對話紀錄失敗，請稍後再試' };
+  }
   const counts = await parseMessageBadges(messages || []);
   
-  const { data: room } = await supabaseAdmin.from('debate_rooms').select('*').eq('id', roomId).single();
-  if (!room) return;
+  const { data: room, error: roomFetchError } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('*')
+    .eq('id', roomId)
+    .single();
+  if (roomFetchError || !room) {
+    return { error: '找不到該房間' };
+  }
+  if (room.status !== 'active' || room.current_turn !== currentRole) {
+    return { error: '回合狀態已變更，請重新整理', conflict: true };
+  }
   
   const currentPhase = room.phase;
   let newTurn: 'pro' | 'con' | null = null;
@@ -585,9 +648,9 @@ async function advanceTurn(roomId: string, currentRole: 'pro' | 'con', isEndTurn
         newPhase = 'cross_exam';
       } else {
         if (counts.con_q_count >= 10) {
-          newTurn = 'con';
+          newTurn = 'pro';
           newPhase = 'closing';
-          systemMsgToInsert = '反方已結束質詢，進入結論階段。請反方進行結論。';
+          systemMsgToInsert = '反方已結束質詢，進入結論階段。請正方進行結論。';
         } else {
           newTurn = 'con';
           newPhase = 'cross_exam';
@@ -617,15 +680,52 @@ async function advanceTurn(roomId: string, currentRole: 'pro' | 'con', isEndTurn
     updates.turn_end_at = new Date(Date.now() + 210000).toISOString();
   }
 
-  await supabaseAdmin.from('debate_rooms').update(updates).eq('id', roomId);
-  
-  if (systemMsgToInsert) {
-    await supabaseAdmin.from('debate_messages').insert({ room_id: roomId, role: 'system', content: systemMsgToInsert });
+  let updateQuery = supabaseAdmin
+    .from('debate_rooms')
+    .update(updates)
+    .eq('id', roomId)
+    .eq('status', 'active')
+    .eq('current_turn', currentRole)
+    .eq('phase', currentPhase);
+
+  if (options?.expectedTurnEndAt !== undefined) {
+    if (options.expectedTurnEndAt === null) {
+      updateQuery = updateQuery.is('turn_end_at', null);
+    } else {
+      updateQuery = updateQuery.eq('turn_end_at', options.expectedTurnEndAt);
+    }
   }
 
-  if (newTurn === null) {
-    judgeDebate(roomId).catch(err => console.error("Auto judgeDebate error:", err));
+  const { data: updatedRoom, error: updateError } = await updateQuery
+    .select('id')
+    .maybeSingle();
+
+  if (updateError) {
+    console.error('advanceTurn room update error:', updateError);
+    return { error: '更新回合狀態失敗，請稍後再試' };
   }
+  if (!updatedRoom) {
+    return { error: '回合狀態已變更，請重新整理', conflict: true };
+  }
+
+  const sysMessages: Array<{ room_id: string; role: 'system'; content: string }> = [];
+  if (options?.timeoutMessage) {
+    sysMessages.push({ room_id: roomId, role: 'system', content: options.timeoutMessage });
+  }
+  if (systemMsgToInsert) {
+    sysMessages.push({ room_id: roomId, role: 'system', content: systemMsgToInsert });
+  }
+  if (sysMessages.length > 0) {
+    const { error: sysMsgError } = await supabaseAdmin
+      .from('debate_messages')
+      .insert(sysMessages);
+    if (sysMsgError) {
+      console.error('advanceTurn system message insert error:', sysMsgError);
+      return { error: '系統訊息寫入失敗，請稍後再試' };
+    }
+  }
+
+  return { success: true };
 }
 
 // Send Message
@@ -644,6 +744,13 @@ export async function sendMessage(roomId: string, content: string, currentTurn: 
     return { error: '現在不是你的回合' };
   }
 
+  if (room.turn_end_at) {
+    const turnEndMs = Date.parse(room.turn_end_at);
+    if (Number.isFinite(turnEndMs) && Date.now() > turnEndMs + TURN_GRACE_MS) {
+      return { error: '本回合時間已結束，無法提交發言' };
+    }
+  }
+
   const phase = room.phase || 'opening';
   const minLen = (phase === 'opening' || phase === 'closing') ? 10 : 5;
   const phaseLabel = (phase === 'opening' || phase === 'closing') ? '申論與結論' : '質詢';
@@ -653,19 +760,31 @@ export async function sendMessage(roomId: string, content: string, currentTurn: 
   }
 
   const supabaseAdmin = createAdminClient();
-  const { error: insertError } = await supabaseAdmin.from('debate_messages').insert({
-    room_id: roomId,
-    role: currentTurn,
-    sender_id: user.id,
-    content: content.trim()
-  });
+  const { data: insertedMsg, error: insertError } = await supabaseAdmin
+    .from('debate_messages')
+    .insert({
+      room_id: roomId,
+      role: currentTurn,
+      sender_id: user.id,
+      content: content.trim()
+    })
+    .select('id')
+    .single();
 
   if (insertError) {
     console.error('sendMessage insert error:', insertError);
     return { error: '發送訊息失敗，請稍後再試' };
   }
   
-  await advanceTurn(roomId, currentTurn, false);
+  const advRes = await advanceTurn(roomId, currentTurn, false, {
+    expectedTurnEndAt: room.turn_end_at,
+  });
+  if ('error' in advRes) {
+    if (advRes.conflict && insertedMsg?.id) {
+      await supabaseAdmin.from('debate_messages').delete().eq('id', insertedMsg.id);
+    }
+    return { error: advRes.error };
+  }
   return { success: true };
 }
 
@@ -688,6 +807,13 @@ export async function endTurn(roomId: string, currentTurn: 'pro' | 'con', curren
 
   if (room.current_turn !== currentTurn) return { error: '現在不是你的回合' };
 
+  if (room.turn_end_at) {
+    const turnEndMs = Date.parse(room.turn_end_at);
+    if (Number.isFinite(turnEndMs) && Date.now() > turnEndMs + TURN_GRACE_MS) {
+      return { error: '本回合時間已結束，無法手動結束回合' };
+    }
+  }
+
   if (room.phase !== 'cross_exam') {
     return { error: '此階段無法結束回合' };
   }
@@ -707,7 +833,57 @@ export async function endTurn(roomId: string, currentTurn: 'pro' | 'con', curren
     return { error: '身為質詢方，您至少需要問一個問題才能結束回合' };
   }
 
-  await advanceTurn(roomId, currentTurn, true);
+  const advRes = await advanceTurn(roomId, currentTurn, true, {
+    expectedTurnEndAt: room.turn_end_at,
+  });
+  if ('error' in advRes) {
+    return { error: advRes.error };
+  }
+  return { success: true };
+}
+
+// Claim Turn Timeout
+export async function claimTurnTimeout(roomId: string) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: '請先登入' };
+
+  const supabaseAdmin = createAdminClient();
+  const { data: room, error: roomError } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('*')
+    .eq('id', roomId)
+    .single();
+
+  if (roomError || !room) return { error: '找不到該房間' };
+  if (room.pro_user_id !== user.id && room.con_user_id !== user.id) {
+    return { error: '只有辯論參與者可以觸發超時換手' };
+  }
+  if (room.status !== 'active') {
+    return { error: '房間目前非進行中狀態' };
+  }
+  if (room.current_turn !== 'pro' && room.current_turn !== 'con') {
+    return { error: '無法判定當前回合' };
+  }
+  if (!room.turn_end_at) {
+    return { error: '目前回合沒有設定結束時間' };
+  }
+
+  const turnEndMs = Date.parse(room.turn_end_at);
+  if (!Number.isFinite(turnEndMs) || Date.now() < turnEndMs) {
+    return { error: '當前回合尚未超時' };
+  }
+
+  const roleLabel = room.current_turn === 'pro' ? '正方' : '反方';
+  const advRes = await advanceTurn(roomId, room.current_turn, false, {
+    expectedTurnEndAt: room.turn_end_at,
+    timeoutMessage: `${roleLabel}發言逾時，自動切換回合。`,
+  });
+
+  if ('error' in advRes) {
+    return { error: advRes.error };
+  }
+
   return { success: true };
 }
 
@@ -715,7 +891,7 @@ export type CastSpectatorVoteResponse =
   | { success: true; spectator_pro_votes: number; spectator_con_votes: number; error?: undefined }
   | { error: string };
 
-// Cast Spectator Vote (stored in debate_judgments)
+// Cast Spectator Vote (via atomic Postgres RPC)
 export async function castSpectatorVote(roomId: string, stance: 'pro' | 'con'): Promise<CastSpectatorVoteResponse> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -730,82 +906,103 @@ export async function castSpectatorVote(roomId: string, stance: 'pro' | 'con'): 
     .single();
 
   if (roomError || !room) return { error: '找不到該房間' };
-  if (!['active', 'completed', 'judged', 'finished'].includes(room.status)) {
+  if (!['active', 'completed', 'judging', 'judged', 'finished'].includes(room.status)) {
     return { error: '目前無法進行觀眾投票' };
   }
-  if (room.visibility === 'private' && user.id !== room.pro_user_id && user.id !== room.con_user_id) {
-    return { error: '無權在此私人房間投票' };
+  if (room.pro_user_id === user.id || room.con_user_id === user.id) {
+    return { error: '辯論參與者不能進行觀眾投票' };
+  }
+  if (room.visibility === 'private') {
+    return { error: '私人房間不開放觀眾投票' };
   }
 
-  const updateExistingVote = async (currentPro: number, currentCon: number): Promise<CastSpectatorVoteResponse> => {
-    const nextPro = currentPro + (stance === 'pro' ? 1 : 0);
-    const nextCon = currentCon + (stance === 'con' ? 1 : 0);
-    const spectatorWinner = nextPro > nextCon ? 'pro' : nextCon > nextPro ? 'con' : 'tie';
+  const { data: rpcData, error: rpcError } = await supabaseAdmin.rpc('cast_spectator_vote', {
+    p_room_id: roomId,
+    p_user_id: user.id,
+    p_stance: stance,
+  });
 
-    const { error: updateError } = await supabaseAdmin
-      .from('debate_judgments')
-      .update({
-        spectator_pro_votes: nextPro,
-        spectator_con_votes: nextCon,
-        spectator_winner: spectatorWinner,
-      })
-      .eq('room_id', roomId);
-
-    if (updateError) {
-      console.error('castSpectatorVote update error:', updateError);
-      return { error: '投票失敗，請稍後再試' };
-    }
-    return { success: true, spectator_pro_votes: nextPro, spectator_con_votes: nextCon };
-  };
-
-  const { data: existingJudgment, error: fetchError } = await supabaseAdmin
-    .from('debate_judgments')
-    .select('room_id, spectator_pro_votes, spectator_con_votes')
-    .eq('room_id', roomId)
-    .maybeSingle();
-
-  if (fetchError) {
-    console.error('castSpectatorVote fetch error:', fetchError);
+  if (rpcError || !rpcData) {
+    console.error('castSpectatorVote rpc error:', rpcError);
     return { error: '投票失敗，請稍後再試' };
   }
 
-  if (existingJudgment) {
-    return updateExistingVote(
-      existingJudgment.spectator_pro_votes || 0,
-      existingJudgment.spectator_con_votes || 0
-    );
+  const result = rpcData as { pro_votes?: number; con_votes?: number; error?: string };
+  if (result.error) {
+    return { error: result.error };
   }
 
-  const initialPro = stance === 'pro' ? 1 : 0;
-  const initialCon = stance === 'con' ? 1 : 0;
-  const { error: insertError } = await supabaseAdmin
-    .from('debate_judgments')
-    .insert({
-      room_id: roomId,
-      spectator_pro_votes: initialPro,
-      spectator_con_votes: initialCon,
-      spectator_winner: stance,
-    });
+  return {
+    success: true,
+    spectator_pro_votes: Number(result.pro_votes ?? 0),
+    spectator_con_votes: Number(result.con_votes ?? 0),
+  };
+}
 
-  if (insertError) {
-    if (insertError.code === '23505') {
-      const { data: racedJudgment } = await supabaseAdmin
-        .from('debate_judgments')
-        .select('room_id, spectator_pro_votes, spectator_con_votes')
-        .eq('room_id', roomId)
-        .maybeSingle();
-      if (racedJudgment) {
-        return updateExistingVote(
-          racedJudgment.spectator_pro_votes || 0,
-          racedJudgment.spectator_con_votes || 0
-        );
+// Get Active Public Rooms (for spectate lobby)
+export async function getActivePublicRooms(): Promise<{
+  rooms?: ActivePublicRoomData[];
+  error?: string;
+}> {
+  const supabaseAdmin = createAdminClient();
+  const { data: roomsData, error } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('id, topic_id, custom_topic_title, pro_user_id, con_user_id, current_turn, phase, status')
+    .eq('visibility', 'public')
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    console.error('getActivePublicRooms error:', error);
+    return { error: '無法取得進行中的辯論列表' };
+  }
+
+  const rows = (roomsData || []) as Array<{
+    id: string;
+    topic_id: string | null;
+    custom_topic_title: string | null;
+    pro_user_id: string | null;
+    con_user_id: string | null;
+    current_turn: string | null;
+    phase: string | null;
+    status: string;
+  }>;
+
+  const userIds = Array.from(
+    new Set(
+      rows
+        .flatMap((r) => [r.pro_user_id, r.con_user_id])
+        .filter((uid): uid is string => Boolean(uid))
+    )
+  );
+
+  const usersMap = new Map<string, string>();
+  if (userIds.length > 0) {
+    const { data: usersData, error: usersError } = await supabaseAdmin
+      .from('users')
+      .select('user_id, username')
+      .in('user_id', userIds);
+
+    if (!usersError && usersData) {
+      for (const u of usersData as Array<{ user_id: string; username: string }>) {
+        usersMap.set(u.user_id, u.username);
       }
     }
-    console.error('castSpectatorVote insert error:', insertError);
-    return { error: '目前尚無法投票，請稍後再試' };
   }
 
-  return { success: true, spectator_pro_votes: initialPro, spectator_con_votes: initialCon };
+  const rooms: ActivePublicRoomData[] = rows.map((r) => ({
+    id: r.id,
+    topic_id: r.topic_id ?? null,
+    custom_topic_title: r.custom_topic_title ?? null,
+    pro_username: (r.pro_user_id && usersMap.get(r.pro_user_id)) || '正方辯手',
+    con_username: (r.con_user_id && usersMap.get(r.con_user_id)) || '反方辯手',
+    current_turn: r.current_turn ?? null,
+    phase: r.phase ?? null,
+    status: r.status,
+  }));
+
+  return { rooms };
 }
 
 // Get Waiting Rooms
@@ -994,10 +1191,16 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
 
     const existingJudgment = existingJudgmentData as DebateJudgmentRow | null;
     if (existingJudgment && existingJudgment.winner) {
+        if (room.status !== 'judged') {
+            await supabaseAdmin.rpc('apply_debate_elo', {
+                p_room_id: roomId,
+                p_winner: existingJudgment.winner,
+            });
+        }
         return _formatJudgmentResponse(existingJudgment);
     }
     
-    if (room.status !== 'completed' && room.status !== 'judged' && room.status !== 'finished') {
+    if (!['completed', 'finished', 'judging', 'judged'].includes(room.status)) {
         return { error: '辯論尚未結束' };
     }
 
@@ -1006,8 +1209,47 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
         return existingInFlight;
     }
 
+    const finalizeJudgmentAndElo = async (winnerValue: string): Promise<{ error?: string }> => {
+        const { error: eloError } = await supabaseAdmin.rpc('apply_debate_elo', {
+            p_room_id: roomId,
+            p_winner: winnerValue,
+        });
+        if (eloError) {
+            console.error('apply_debate_elo rpc error:', eloError);
+            return { error: '更新積分與房間狀態失敗，請稍後再試' };
+        }
+        revalidatePath(`/debate/${roomId}`);
+        revalidatePath(`/debate/spectate/${roomId}`);
+        return {};
+    };
+
+    const waitForInProgressJudgment = async (): Promise<JudgeDebateResponse> => {
+        for (let attempt = 0; attempt < 8; attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+
+            const [{ data: polledJudgmentData }, { data: polledRoom }] = await Promise.all([
+                supabaseAdmin.from('debate_judgments').select('*').eq('room_id', roomId).maybeSingle(),
+                supabaseAdmin.from('debate_rooms').select('status').eq('id', roomId).maybeSingle(),
+            ]);
+
+            const polledJudgment = polledJudgmentData as DebateJudgmentRow | null;
+            if (polledJudgment?.winner) {
+                if (polledRoom?.status !== 'judged') {
+                    await finalizeJudgmentAndElo(polledJudgment.winner);
+                }
+                return _formatJudgmentResponse(polledJudgment);
+            }
+
+            if (polledRoom?.status === 'completed' || polledRoom?.status === 'finished') {
+                return { error: 'AI 評分暫時失敗，請點擊重新評分' };
+            }
+        }
+
+        return { success: true, pending: true, message: 'AI 裁判正在評分中，請稍候...' };
+    };
+
     const runJudgment = async (): Promise<JudgeDebateResponse> => {
-        // Re-check before invoking AI in case another process finished just before us
+        // Re-check before claiming in case another process finished just before us
         const { data: recheckedData } = await supabaseAdmin
             .from('debate_judgments')
             .select('*')
@@ -1015,35 +1257,115 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
             .maybeSingle();
         const recheckedJudgment = recheckedData as DebateJudgmentRow | null;
         if (recheckedJudgment && recheckedJudgment.winner) {
+            if (room.status !== 'judged') {
+                await finalizeJudgmentAndElo(recheckedJudgment.winner);
+            }
             return _formatJudgmentResponse(recheckedJudgment);
         }
 
-        const { data: messages, error: msgError } = await supabaseAdmin
-            .from('debate_messages')
-            .select('*')
-            .eq('room_id', roomId)
-            .order('id', { ascending: true });
-
-        if (msgError) {
-            console.error('judgeDebate messages fetch error:', msgError);
-            return { error: '無法取得對話紀錄' };
+        if (room.status === 'judged') {
+            return { error: '找不到評分結果' };
         }
 
-        const spectatorPro = recheckedJudgment?.spectator_pro_votes ?? room.spectator_pro_votes ?? 0;
-        const spectatorCon = recheckedJudgment?.spectator_con_votes ?? room.spectator_con_votes ?? 0;
-        const prompt = _buildPrompt(room, (messages || []) as DebateMessageData[], spectatorPro, spectatorCon);
-        
-        const apiKey = process.env.NVAPI_KEY;
-        if (!apiKey) {
-            return { error: '伺服器未設定 AI 評分金鑰' };
+        // DB-level atomic claim: completed/finished -> judging
+        const { data: claimedRoom, error: claimError } = await supabaseAdmin
+            .from('debate_rooms')
+            .update({ status: 'judging' })
+            .eq('id', roomId)
+            .in('status', ['completed', 'finished'])
+            .select('id, status')
+            .maybeSingle();
+
+        if (claimError) {
+            console.error('judgeDebate claim error:', claimError);
+            return { error: '無法鎖定評分狀態，請稍後再試' };
         }
+
+        if (!claimedRoom) {
+            const [{ data: latestJudgmentData }, { data: latestRoom }] = await Promise.all([
+                supabaseAdmin.from('debate_judgments').select('*').eq('room_id', roomId).maybeSingle(),
+                supabaseAdmin.from('debate_rooms').select('status').eq('id', roomId).maybeSingle(),
+            ]);
+            const latestJudgment = latestJudgmentData as DebateJudgmentRow | null;
+            if (latestJudgment?.winner) {
+                if (latestRoom?.status !== 'judged') {
+                    await finalizeJudgmentAndElo(latestJudgment.winner);
+                }
+                return _formatJudgmentResponse(latestJudgment);
+            }
+            if (latestRoom?.status === 'judging') {
+                return waitForInProgressJudgment();
+            }
+            return { error: '無法開始評分，請重新整理後再試' };
+        }
+
+        let finalized = false;
+        const revertToCompleted = async () => {
+            const { error: revertError } = await supabaseAdmin
+                .from('debate_rooms')
+                .update({ status: 'completed' })
+                .eq('id', roomId)
+                .eq('status', 'judging');
+            if (revertError) {
+                console.error('Failed to revert debate_rooms status to completed:', revertError);
+            }
+        };
 
         try {
+            const { data: messages, error: msgError } = await supabaseAdmin
+                .from('debate_messages')
+                .select('*')
+                .eq('room_id', roomId)
+                .order('id', { ascending: true });
+
+            if (msgError) {
+                console.error('judgeDebate messages fetch error:', msgError);
+                return { error: '無法取得對話紀錄' };
+            }
+
+            const spectatorPro = recheckedJudgment?.spectator_pro_votes ?? room.spectator_pro_votes ?? 0;
+            const spectatorCon = recheckedJudgment?.spectator_con_votes ?? room.spectator_con_votes ?? 0;
+            const prompt = _buildPrompt(room, (messages || []) as DebateMessageData[], spectatorPro, spectatorCon);
+            
+            const apiKey = process.env.GEMINI_API_KEY;
+            if (!apiKey) {
+                return { error: '伺服器未設定 AI 評分金鑰' };
+            }
+
             const candidateModels = [
-                "openai/gpt-oss-120b",
-                "nvidia/nemotron-3-super-120b-a12b",
-                "google/gemma-4-31b-it"
+                "gemini-4-hydrogen",
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite"
             ];
+
+            const scoreCardSchema = {
+                type: "OBJECT",
+                properties: {
+                    "說服力": { type: "INTEGER" },
+                    "論據": { type: "INTEGER" },
+                    "邏輯": { type: "INTEGER" },
+                    "回應": { type: "INTEGER" },
+                    "表達": { type: "INTEGER" }
+                },
+                required: ["說服力", "論據", "邏輯", "回應", "表達"]
+            };
+
+            const judgeResponseSchema = {
+                type: "OBJECT",
+                properties: {
+                    winner: { type: "STRING", enum: ["pro", "con", "tie"] },
+                    scores: {
+                        type: "OBJECT",
+                        properties: {
+                            pro: scoreCardSchema,
+                            con: scoreCardSchema
+                        },
+                        required: ["pro", "con"]
+                    },
+                    reasoning: { type: "STRING" }
+                },
+                required: ["winner", "scores", "reasoning"]
+            };
 
             let content: string | null = null;
             let usedModel = '';
@@ -1051,22 +1373,30 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
             for (const model of candidateModels) {
                 try {
                     console.log(`[Judge AI] Requesting evaluation from model: ${model}...`);
-                    const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
                         method: 'POST',
                         headers: {
-                            'Authorization': `Bearer ${apiKey}`,
-                            'Content-Type': 'application/json'
+                            'Content-Type': 'application/json',
+                            'x-goog-api-key': apiKey
                         },
                         body: JSON.stringify({
-                            model,
-                            messages: [
-                                { role: "system", content: JUDGE_SYSTEM_PROMPT },
-                                { role: "user", content: prompt }
+                            systemInstruction: {
+                                parts: [{ text: JUDGE_SYSTEM_PROMPT }]
+                            },
+                            contents: [
+                                {
+                                    role: "user",
+                                    parts: [{ text: prompt }]
+                                }
                             ],
-                            temperature: 0.3,
-                            max_tokens: 2000
+                            generationConfig: {
+                                temperature: 0.3,
+                                maxOutputTokens: 4096,
+                                responseMimeType: "application/json",
+                                responseSchema: judgeResponseSchema
+                            }
                         }),
-                        signal: AbortSignal.timeout(20000)
+                        signal: AbortSignal.timeout(30000)
                     });
 
                     if (!response.ok) {
@@ -1076,16 +1406,28 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
                     }
 
                     const data = (await response.json()) as {
-                        choices?: Array<{ message?: { content?: string } }>;
+                        candidates?: Array<{
+                            content?: {
+                                parts?: Array<{ text?: string; thought?: boolean }>;
+                            };
+                            finishReason?: string;
+                        }>;
                     };
-                    const resContent = data?.choices?.[0]?.message?.content;
-                    if (resContent && typeof resContent === 'string' && resContent.trim().length > 0) {
+                    const candidate = data?.candidates?.[0];
+                    const parts = candidate?.content?.parts ?? [];
+                    const resContent = parts
+                        .filter((p) => p.thought !== true && typeof p.text === 'string')
+                        .map((p) => p.text)
+                        .join('')
+                        .trim();
+
+                    if (resContent.length > 0) {
                         content = resContent;
                         usedModel = model;
                         console.log(`[Judge AI] Successfully received response from model: ${model}`);
                         break;
                     } else {
-                        console.error(`[Judge AI] Model ${model} returned invalid/empty response:`, data);
+                        console.error(`[Judge AI] Model ${model} returned invalid/empty response (finishReason: ${candidate?.finishReason}):`, data);
                     }
                 } catch (err: unknown) {
                     console.error(`[Judge AI] Model ${model} failed with exception:`, err);
@@ -1154,6 +1496,9 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
 
             const savedBeforeInsert = savedBeforeData as DebateJudgmentRow | null;
             if (savedBeforeInsert && savedBeforeInsert.winner) {
+                const finErr = await finalizeJudgmentAndElo(savedBeforeInsert.winner);
+                if (finErr.error) return { error: finErr.error };
+                finalized = true;
                 return _formatJudgmentResponse(savedBeforeInsert);
             }
 
@@ -1167,13 +1512,16 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
                 judged_at: new Date().toISOString()
             };
 
+            let persistedWinner = winner;
+            let persistedJudgmentRow: DebateJudgmentRow | null = null;
+
             if (savedBeforeInsert) {
                 const { data: updatedJudgment, error: updateJudgmentError } = await supabaseAdmin
                     .from('debate_judgments')
                     .update(judgmentPayload)
                     .eq('room_id', roomId)
                     .is('winner', null)
-                    .select()
+                    .select('*')
                     .maybeSingle();
 
                 if (updateJudgmentError) {
@@ -1187,30 +1535,45 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
                         .eq('room_id', roomId)
                         .maybeSingle();
                     if (winningJudgment && (winningJudgment as DebateJudgmentRow).winner) {
-                        return _formatJudgmentResponse(winningJudgment as DebateJudgmentRow);
+                        const row = winningJudgment as DebateJudgmentRow;
+                        const finErr = await finalizeJudgmentAndElo(row.winner!);
+                        if (finErr.error) return { error: finErr.error };
+                        finalized = true;
+                        return _formatJudgmentResponse(row);
                     }
+                } else {
+                    persistedJudgmentRow = updatedJudgment as DebateJudgmentRow;
                 }
             } else {
-                const { error: insertError } = await supabaseAdmin
+                const { data: insertedJudgment, error: insertError } = await supabaseAdmin
                     .from('debate_judgments')
                     .insert({
                         room_id: roomId,
                         ...judgmentPayload,
-                    });
+                    })
+                    .select('*')
+                    .maybeSingle();
 
                 if (insertError) {
                     if (insertError.code === '23505') {
-                        const { data: winningData } = await supabaseAdmin
+                        const { data: winningData, error: readBackError } = await supabaseAdmin
                             .from('debate_judgments')
                             .select('*')
                             .eq('room_id', roomId)
                             .maybeSingle();
+                        if (readBackError) {
+                            console.error("Error reading back debate_judgments after 23505:", readBackError);
+                            return { error: '儲存評分結果失敗，請稍後再試' };
+                        }
                         const winningJudgment = winningData as DebateJudgmentRow | null;
                         if (winningJudgment?.winner) {
+                            const finErr = await finalizeJudgmentAndElo(winningJudgment.winner);
+                            if (finErr.error) return { error: finErr.error };
+                            finalized = true;
                             return _formatJudgmentResponse(winningJudgment);
                         }
                         if (winningJudgment) {
-                            await supabaseAdmin
+                            const { data: filledRow, error: fillError } = await supabaseAdmin
                                 .from('debate_judgments')
                                 .update({
                                     winner,
@@ -1219,39 +1582,64 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
                                     judged_at: judgmentPayload.judged_at,
                                 })
                                 .eq('room_id', roomId)
-                                .is('winner', null);
+                                .is('winner', null)
+                                .select('*')
+                                .maybeSingle();
+                            if (fillError) {
+                                console.error("Error updating conflicted debate_judgments:", fillError);
+                                return { error: '儲存評分結果失敗，請稍後再試' };
+                            }
+                            if (filledRow) {
+                                persistedJudgmentRow = filledRow as DebateJudgmentRow;
+                            } else {
+                                const { data: reReadData } = await supabaseAdmin
+                                    .from('debate_judgments')
+                                    .select('*')
+                                    .eq('room_id', roomId)
+                                    .maybeSingle();
+                                const reReadRow = reReadData as DebateJudgmentRow | null;
+                                if (reReadRow?.winner) {
+                                    const finErr = await finalizeJudgmentAndElo(reReadRow.winner);
+                                    if (finErr.error) return { error: finErr.error };
+                                    finalized = true;
+                                    return _formatJudgmentResponse(reReadRow);
+                                }
+                                return { error: '儲存評分結果失敗，請稍後再試' };
+                            }
+                        } else {
+                            return { error: '儲存評分結果失敗，請稍後再試' };
                         }
                     } else {
                         console.error("Error inserting into debate_judgments:", insertError);
                         return { error: '儲存評分結果失敗，請稍後再試' };
                     }
+                } else if (insertedJudgment) {
+                    persistedJudgmentRow = insertedJudgment as DebateJudgmentRow;
                 }
             }
-            
-            const updates = {
-                winner: winner,
-                status: 'judged'
-            };
 
-            const { error: updateError } = await supabaseAdmin
-                .from('debate_rooms')
-                .update(updates)
-                .eq('id', roomId)
-                .in('status', ['completed', 'finished']);
-                
-            if (updateError) {
-                console.error("Error updating debate_rooms:", updateError);
-                return { error: '更新資料庫失敗，請稍後再試' };
+            if (persistedJudgmentRow?.winner) {
+                persistedWinner = persistedJudgmentRow.winner;
             }
-            
-            revalidatePath(`/debate/${roomId}`);
-            revalidatePath(`/debate/spectate/${roomId}`);
-            
-            return { success: true, result: resultObj, winner };
+
+            const finErr = await finalizeJudgmentAndElo(persistedWinner);
+            if (finErr.error) {
+                return { error: finErr.error };
+            }
+
+            finalized = true;
+            if (persistedJudgmentRow) {
+                return _formatJudgmentResponse(persistedJudgmentRow);
+            }
+            return { success: true, result: resultObj, winner: persistedWinner };
 
         } catch (error: unknown) {
             console.error("Judge API Error:", error);
             return { error: '呼叫評分 API 發生錯誤，請稍後再試' };
+        } finally {
+            if (!finalized) {
+                await revertToCompleted();
+            }
         }
     };
 

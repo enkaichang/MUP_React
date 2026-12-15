@@ -31,6 +31,7 @@ export default function DebatePage() {
   // Live rooms state
   const [liveRooms, setLiveRooms] = useState<DebateRoomData[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
+  const [roomsError, setRoomsError] = useState<string | null>(null);
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -48,17 +49,30 @@ export default function DebatePage() {
   const [joinErrorMsg, setJoinErrorMsg] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     async function fetchData() {
-      // Fetch live rooms
-      const { rooms, error } = await getWaitingRooms();
-      if (!error && rooms) {
-        setLiveRooms(rooms);
+      const [roomsSettled, articlesSettled] = await Promise.allSettled([
+        getWaitingRooms(),
+        getArticles(),
+      ]);
+
+      if (cancelled) return;
+
+      if (roomsSettled.status === 'fulfilled') {
+        const { rooms, error } = roomsSettled.value;
+        if (error) {
+          setRoomsError(error);
+        } else if (rooms) {
+          setLiveRooms(rooms);
+          setRoomsError(null);
+        }
+      } else {
+        setRoomsError('無法載入等待中的房間');
       }
       setLoadingRooms(false);
 
-      // Fetch async debates
-      try {
-        const articles = await getArticles();
+      if (articlesSettled.status === 'fulfilled') {
+        const articles = articlesSettled.value;
         const debates = articles
           .filter(a => a.async_debate)
           .map(a => ({
@@ -72,13 +86,15 @@ export default function DebatePage() {
             image: (a.imgs && a.imgs.length > 0) ? a.imgs[0] : 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=800&auto=format&fit=crop'
           }));
         setAsyncDebatesData(debates);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoadingAsync(false);
+      } else {
+        console.error(articlesSettled.reason);
       }
+      setLoadingAsync(false);
     }
     fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleCreateRoom = async () => {
@@ -86,32 +102,45 @@ export default function DebatePage() {
       setErrorMsg('請輸入辯論主題');
       return;
     }
+    if (isCreating) return;
     setIsCreating(true);
     setErrorMsg('');
-    const res = await createDebateRoom(title, desc, stance, visibility);
-    setIsCreating(false);
-    
-    if (res.error) {
-      setErrorMsg(res.error);
-    } else if (res.room) {
-      router.push(`/debate/${res.room.id}`);
+    try {
+      const res = await createDebateRoom(title, desc, stance, visibility);
+      if (res.error) {
+        setErrorMsg(res.error);
+      } else if (res.room) {
+        router.push(`/debate/${res.room.id}`);
+      }
+    } catch {
+      setErrorMsg('建立房間失敗，請稍後再試');
+    } finally {
+      setIsCreating(false);
     }
   };
 
   const handleJoinRoom = async () => {
-    if (!joinCode.trim()) {
+    const normalizedCode = joinCode.trim().toUpperCase();
+    if (!normalizedCode) {
       setJoinErrorMsg('請輸入邀請碼');
       return;
     }
+    if (isJoining) return;
     setIsJoining(true);
     setJoinErrorMsg('');
-    const res = await getRoomByInviteCode(joinCode.trim());
-    setIsJoining(false);
-    
-    if (res.error) {
-      setJoinErrorMsg(res.error);
-    } else if (res.room) {
-      router.push(`/debate/${res.room.id}`);
+    try {
+      const res = await getRoomByInviteCode(normalizedCode);
+      if (res.error) {
+        setJoinErrorMsg(res.error);
+      } else if (res.room) {
+        router.push(`/debate/${res.room.id}?code=${encodeURIComponent(normalizedCode)}`);
+      } else {
+        setJoinErrorMsg('找不到該房間');
+      }
+    } catch {
+      setJoinErrorMsg('查詢邀請碼失敗，請稍後再試');
+    } finally {
+      setIsJoining(false);
     }
   };
 
@@ -142,6 +171,7 @@ export default function DebatePage() {
   return (
     <div className="flex-grow w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 pt-10 pb-28 md:py-16 overflow-hidden">
       {/* Async Debates Section (Carousel) */}
+      {!loadingAsync && asyncDebatesData.length > 0 && (
       <div className="mb-16">
         <div className="flex items-center justify-between mb-12">
           <div>
@@ -159,16 +189,7 @@ export default function DebatePage() {
         </div>
 
         {/* Carousel Container */}
-        {loadingAsync ? (
-          <div className="relative w-full h-[450px] flex items-center justify-center mb-8">
-            <div className="text-center text-muted-foreground animate-pulse">載入中...</div>
-          </div>
-        ) : asyncDebatesData.length === 0 ? (
-          <div className="text-center h-[300px] flex items-center justify-center text-muted-foreground">
-            <p>目前沒有進行中的非同步辯論。</p>
-          </div>
-        ) : (
-          <div className="relative w-full h-[450px] flex items-center justify-center mb-8">
+        <div className="relative w-full h-[450px] flex items-center justify-center mb-8">
             {asyncDebatesData.map((debate, index) => {
               // Calculate pseudo-circular wrapping
               let displayOffset = index - activeIndex;
@@ -253,10 +274,8 @@ export default function DebatePage() {
             );
           })}
           </div>
-        )}
 
         {/* Carousel Controls */}
-        {asyncDebatesData.length > 0 && (
           <div className="flex justify-center items-center gap-6">
             <button 
               onClick={handlePrev}
@@ -285,8 +304,8 @@ export default function DebatePage() {
               <ChevronRight className="w-6 h-6" />
             </button>
           </div>
-        )}
       </div>
+      )}
 
       {/* Floating Action Buttons for Mobile */}
       <div className="fixed bottom-6 left-6 right-6 z-[60] md:hidden flex gap-3">
@@ -337,6 +356,11 @@ export default function DebatePage() {
             <div className="col-span-full text-center py-12 text-muted-foreground">
               <span className="material-symbols-outlined text-3xl animate-spin">progress_activity</span>
               <p className="mt-2 text-sm">載入中...</p>
+            </div>
+          ) : roomsError ? (
+            <div className="col-span-full text-center h-[300px] flex flex-col items-center justify-center gap-2 text-red-500">
+              <AlertCircle className="w-6 h-6" />
+              <p className="text-sm font-bold">{roomsError}</p>
             </div>
           ) : liveRooms.length > 0 ? (
             liveRooms.map((room) => (
