@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, use, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import {
   getRoom,
@@ -11,6 +12,7 @@ import {
   castSpectatorVote,
   judgeDebate,
   joinRoom,
+  cancelDebateRoom,
   claimTurnTimeout,
   type DebateRoomData,
   type DebateMessageData,
@@ -67,6 +69,7 @@ type ExtendedRoomData = DebateRoomData & {
 
 export default function DebateRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
   const [room, setRoom] = useState<ExtendedRoomData | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [isLoadingRoom, setIsLoadingRoom] = useState(true);
@@ -97,6 +100,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isEndingTurn, setIsEndingTurn] = useState(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState(false);
@@ -258,7 +262,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           applyRoomData(roomRes.room as ExtendedRoomData);
         } else {
           setRoom(null);
-          setRoomError(roomRes.error || '找不到該房間');
+          setRoomError(roomRes.error || '找不到該');
         }
 
         if (msgRes.messages) {
@@ -267,7 +271,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       } catch {
         if (!cancelled) {
           setRoom(null);
-          setRoomError('載入房間資料失敗，請稍後再試');
+          setRoomError('載入資料失敗，請稍後再試');
         }
       } finally {
         if (!cancelled) {
@@ -556,6 +560,35 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     myRole === 'con' ||
     Boolean(currentUserId && room && (room.pro_user_id === currentUserId || room.con_user_id === currentUserId));
 
+  const canCancelRoom =
+    Boolean(room) &&
+    room!.status === 'waiting' &&
+    isParticipant &&
+    !(room!.pro_user_id && room!.con_user_id);
+
+  const handleCancelRoom = async () => {
+    if (!canCancelRoom || isCancelling) return;
+    if (!window.confirm('確定要取消此辯論嗎？取消後對手將無法加入。')) return;
+
+    setIsCancelling(true);
+    try {
+      const res = await cancelDebateRoom(id);
+      if (res.error) {
+        alert(res.error);
+        const roomRes = await getRoom(id);
+        if (roomRes.room) {
+          applyRoomData(roomRes.room as ExtendedRoomData);
+        }
+      } else {
+        router.push('/debate');
+      }
+    } catch {
+      alert('取消失敗，請稍後再試');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
   const handleVote = async (stance: 'pro' | 'con') => {
     if (isVoted || isVoting || isParticipant) return;
     setIsVoting(true);
@@ -691,7 +724,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     const effectiveCode = codeFromInput || codeFromQuery || undefined;
 
     if (room?.visibility === 'private' && !effectiveCode) {
-      setJoinError('請先輸入私人房間邀請碼');
+      setJoinError('請先輸入私人邀請碼');
       return;
     }
 
@@ -718,7 +751,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         }
       }
     } catch {
-      setJoinError('加入房間失敗，請稍後再試');
+      setJoinError('加入失敗，請稍後再試');
     } finally {
       setIsJoining(false);
     }
@@ -735,7 +768,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const handleShareLink = () => {
     const url = window.location.href;
     if (navigator.share) {
-      navigator.share({ title: '辯論房間', url }).catch(() => {});
+      navigator.share({ title: '辯論', url }).catch(() => {});
     } else {
       navigator.clipboard?.writeText(url).catch(() => {});
       setCopiedLink(true);
@@ -782,9 +815,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       <div className="max-w-lg mx-auto my-12 md:my-20 px-4">
         <div className="bg-background dark:bg-[#111111] rounded-[2rem] border border-gray-200 dark:border-gray-800 p-6 sm:p-8 shadow-sm text-center space-y-5">
           <h2 className="text-2xl font-bold text-foreground font-display">
-            {isPrivateAccessError ? '私人辯論房間' : '無法載入房間'}
+            {isPrivateAccessError ? '私人辯論' : '無法載入'}
           </h2>
-          <p className="text-sm text-muted-foreground">{roomError || '找不到該房間'}</p>
+          <p className="text-sm text-muted-foreground">{roomError || '找不到該'}</p>
 
           {isPrivateAccessError && (
             <div className="space-y-4 pt-2 text-left">
@@ -870,7 +903,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               )}
               <span className="hidden sm:inline">音效: {isSoundEnabled ? '開' : '關'}</span>
             </button>
-            <button onClick={handleShareLink} aria-label="分享房間連結" className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-w-[44px] min-h-[44px] text-xs sm:text-sm rounded-full transition-colors shadow-sm">
+            <button onClick={handleShareLink} aria-label="分享連結" className="bg-background border border-gray-200 dark:border-gray-800 hover:bg-muted text-foreground font-bold flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 min-w-[44px] min-h-[44px] text-xs sm:text-sm rounded-full transition-colors shadow-sm">
               {copiedLink ? (
                 <svg className="w-4 h-4 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
               ) : (
@@ -886,6 +919,20 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                 )}
                 <span className="font-mono whitespace-nowrap">{copiedCode ? '已複製' : room.invite_code}</span>
+              </button>
+            )}
+            {canCancelRoom && (
+              <button
+                onClick={handleCancelRoom}
+                disabled={isCancelling}
+                className="bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-600 dark:text-red-400 font-bold flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[44px] text-xs sm:text-sm rounded-full transition-colors shadow-sm disabled:opacity-50"
+              >
+                {isCancelling ? (
+                  <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0"></span>
+                ) : (
+                  <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                )}
+                <span className="whitespace-nowrap">{isCancelling ? '取消中...' : '取消'}</span>
               </button>
             )}
           </div>
@@ -907,7 +954,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 )}
                 <div className={`md:hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase border shrink-0 ${room.status === 'active' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'}`}>
                   <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
-                  {room.status === 'active' ? '進行中' : room.status === 'waiting' ? '等待中' : '已結束'}
+                  {room.status === 'active' ? '進行中' : room.status === 'waiting' ? '等待中' : room.status === 'cancelled' ? '已取消' : '已結束'}
                 </div>
               </div>
               {(room.custom_topic_description || room.description) && (
@@ -918,7 +965,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             </div>
             <div className={`hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full text-[10px] font-bold tracking-widest uppercase border shrink-0 ${room.status === 'active' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'}`}>
               <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
-              {room.status === 'active' ? '進行中' : room.status === 'waiting' ? '等待中' : '已結束'}
+              {room.status === 'active' ? '進行中' : room.status === 'waiting' ? '等待中' : room.status === 'cancelled' ? '已取消' : '已結束'}
             </div>
           </div>
 
@@ -947,6 +994,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   ? (currentTurn === 'pro' ? '正方回合' : '反方回合')
                   : room.status === 'waiting'
                   ? '等待對手'
+                  : room.status === 'cancelled'
+                  ? '已取消'
                   : '辯論結束'}
               </span>
               <span className="text-sm font-mono font-bold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">
@@ -965,7 +1014,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   }}
                   placeholder="輸入邀請碼"
                   maxLength={11}
-                  aria-label="私人房間邀請碼"
+                  aria-label="私人邀請碼"
                   className="w-32 px-2.5 min-h-[44px] rounded-full border border-gray-200 dark:border-gray-700 bg-muted text-foreground font-mono text-xs text-center tracking-wider focus:outline-none focus:border-primary"
                 />
               )}
@@ -1111,7 +1160,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             {showInlineInviteInput && (
               <div className="mb-4 p-4 rounded-2xl bg-muted/50 border border-gray-200 dark:border-gray-800 space-y-2">
                 <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest">
-                  私人房間邀請碼
+                  私人邀請碼
                 </label>
                 <input
                   type="text"
@@ -1350,7 +1399,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             {showInlineInviteInput && (
               <div className="p-3.5 rounded-2xl bg-muted/50 border border-gray-200 dark:border-gray-800 space-y-2">
                 <label className="block text-xs font-bold text-muted-foreground uppercase tracking-widest">
-                  私人房間邀請碼
+                  私人邀請碼
                 </label>
                 <input
                   type="text"
@@ -1568,7 +1617,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 <>
                   <div className="text-center mb-10">
                     <div className="inline-block px-8 py-3 bg-primary text-white rounded-full text-xl font-bold mb-4 shadow-lg border border-primary/20">
-                        {room.judge_result.winner === 'pro' ? '🏆 正方 獲勝' : room.judge_result.winner === 'con' ? '🏆 反方 獲勝' : '🤝 平手'}
+                        {room.judge_result.winner === 'pro' ? '正方 獲勝' : room.judge_result.winner === 'con' ? '反方 獲勝' : '平手'}
                     </div>
                     <div className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">
                       {room.judge_result?.model ? `${formatModelName(room.judge_result.model)} 裁判判定` : 'AI 裁判一致判定'}

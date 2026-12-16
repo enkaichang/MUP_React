@@ -668,7 +668,7 @@ export default function DashboardPage() {
                       type="text" 
                       value={editAvatarType === 'character' || editAvatarType === 'emoji' ? editAvatarValue : ''}
                       onChange={(e) => setEditAvatarValue(e.target.value)}
-                      placeholder="中 或 😎"
+                      placeholder="例：中"
                       className="w-24 px-2 py-1.5 min-h-[44px] text-base sm:text-sm text-center border border-gray-300 dark:border-zinc-700 rounded-md bg-transparent"
                     />
                   )}

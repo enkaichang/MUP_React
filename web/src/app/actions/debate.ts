@@ -293,6 +293,68 @@ export async function joinRoom(roomId: string, stance: 'pro' | 'con', inviteCode
     return { success: true };
 }
 
+// Cancel Waiting Debate Room (before opponent joins)
+export async function cancelDebateRoom(roomId: string) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: '請先登入' };
+  if (!roomId || typeof roomId !== 'string') return { error: '無效的房間 ID' };
+
+  const supabaseAdmin = createAdminClient();
+  const { data: room, error: roomError } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('id, status, pro_user_id, con_user_id')
+    .eq('id', roomId)
+    .single();
+
+  if (roomError || !room) return { error: '找不到該房間' };
+
+  const isPro = room.pro_user_id === user.id;
+  const isCon = room.con_user_id === user.id;
+  if (!isPro && !isCon) {
+    return { error: '只有房主可以取消此房間' };
+  }
+
+  if (room.status !== 'waiting' || (room.pro_user_id && room.con_user_id)) {
+    return { error: '對手已加入或房間狀態已變更，無法取消' };
+  }
+
+  const opponentColumn = isPro ? 'con_user_id' : 'pro_user_id';
+  const { data: cancelledRoom, error: updateError } = await supabaseAdmin
+    .from('debate_rooms')
+    .update({
+      status: 'cancelled',
+      current_turn: null,
+      turn_end_at: null,
+    })
+    .eq('id', roomId)
+    .eq('status', 'waiting')
+    .is(opponentColumn, null)
+    .select('id')
+    .maybeSingle();
+
+  if (updateError) {
+    console.error('cancelDebateRoom update error:', updateError);
+    return { error: '取消房間失敗，請稍後再試' };
+  }
+  if (!cancelledRoom) {
+    return { error: '對手已加入或房間狀態已變更，無法取消' };
+  }
+
+  const { error: msgError } = await supabaseAdmin.from('debate_messages').insert({
+    room_id: roomId,
+    role: 'system',
+    content: '房主已取消此辯論房間。',
+  });
+  if (msgError) {
+    console.error('cancelDebateRoom system message insert error:', msgError);
+  }
+
+  revalidatePath('/debate');
+  revalidatePath(`/debate/${roomId}`);
+  return { success: true };
+}
+
 
 // Join Room by Invite Code
 export async function getRoomByInviteCode(code: string) {

@@ -352,6 +352,8 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
       ? '等待中'
       : room.status === 'judging'
       ? '評分中'
+      : room.status === 'cancelled'
+      ? '已取消'
       : '已結束';
 
   return (
@@ -453,7 +455,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
         {reactions.map(r => (
           <div 
             key={r.id} 
-            className="absolute bottom-24 text-3xl md:text-4xl animate-float-up"
+            className="absolute bottom-24 text-base md:text-lg font-bold px-3 py-1 rounded-full bg-white/90 dark:bg-zinc-800/90 text-gray-900 dark:text-white shadow-md border border-gray-200 dark:border-zinc-700 animate-float-up"
             style={{ left: `${r.left}%` }}
           >
             {r.emoji}
@@ -523,10 +525,10 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           {/* Live Reactions */}
           <div className="flex items-center justify-center gap-1.5 sm:gap-2 mt-2.5 pt-2.5 border-t border-gray-100 dark:border-zinc-800 flex-wrap">
             <span className="text-xs text-gray-500 font-bold hidden sm:inline">即時反應：</span>
-            <button onClick={() => sendReaction('👍')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">👍 認同</button>
-            <button onClick={() => sendReaction('👏')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">👏 精彩</button>
-            <button onClick={() => sendReaction('🎯')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">🎯 命中</button>
-            <button onClick={() => sendReaction('🔥')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">🔥 火力</button>
+            <button onClick={() => sendReaction('認同')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">認同</button>
+            <button onClick={() => sendReaction('精彩')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">精彩</button>
+            <button onClick={() => sendReaction('命中')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">命中</button>
+            <button onClick={() => sendReaction('火力')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">火力</button>
           </div>
         </div>
       </div>
@@ -548,7 +550,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
             
             <div className="text-center mb-8">
               <div className="inline-block px-6 py-2 bg-yellow-100 text-yellow-600 rounded-full text-lg font-black mb-2 shadow-sm border border-yellow-200">
-                  {room.judge_result.winner === 'pro' ? '🏆 正方 獲勝' : room.judge_result.winner === 'con' ? '🏆 反方 獲勝' : '🤝 平手'}
+                  {room.judge_result.winner === 'pro' ? '正方 獲勝' : room.judge_result.winner === 'con' ? '反方 獲勝' : '平手'}
               </div>
               <div className="text-sm font-bold text-gray-500">
                 {room.judge_result?.model ? `${formatModelName(room.judge_result.model)} 裁判判定` : 'AI 裁判一致判定'}

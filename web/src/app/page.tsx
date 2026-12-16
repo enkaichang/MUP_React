@@ -25,26 +25,26 @@ export default function Home() {
 
         <div className="relative z-10 w-full flex-1 flex flex-col items-center justify-center py-8 gap-8">
           <h1 className="font-bold text-foreground text-center text-4xl sm:text-5xl md:text-7xl lg:text-[7vw] leading-[1.1] tracking-tighter w-full max-w-6xl font-display">
-            以最簡潔的語言<br />描繪最<span className="text-primary italic pr-2">複雜</span>的世界
+            歡迎來到<br /><span className="text-primary italic pr-2">數學無法黨</span>的世界
           </h1>
           <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
             <Link
               href="/forum"
               className="min-h-[44px] inline-flex items-center justify-center px-6 py-3 rounded-full bg-primary text-white dark:text-slate-950 font-bold text-sm sm:text-base hover:bg-secondary transition-colors shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              進入公共論壇
+              進入論壇
             </Link>
             <Link
               href="/debate"
               className="min-h-[44px] inline-flex items-center justify-center px-6 py-3 rounded-full border border-gray-300 dark:border-gray-700 bg-background/80 text-foreground font-bold text-sm sm:text-base hover:border-primary hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              前往線上辯論
+              線上辯論
             </Link>
             <Link
               href="/benefits"
               className="min-h-[44px] inline-flex items-center justify-center px-5 py-3 rounded-full text-muted-foreground hover:text-foreground font-semibold text-sm sm:text-base underline-offset-4 hover:underline transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
-              了解黨員福利
+              成為數友
             </Link>
           </div>
         </div>
@@ -59,9 +59,6 @@ export default function Home() {
                   </div>
                ))}
             </div>
-            <p className="text-xs md:text-sm font-medium leading-tight text-muted-foreground group-hover:text-foreground transition-colors max-w-[280px] min-w-0">
-              秉持哲學思維及科學嚴謹，在這片土地上共創繁榮的未來。
-            </p>
           </div>
 
           <div className="text-left md:text-right shrink-0">
@@ -76,13 +73,12 @@ export default function Home() {
       <section className="py-12 md:py-24 px-6 md:px-12 max-w-7xl mx-auto border-t border-gray-200 dark:border-gray-800">
         <div className="flex items-center justify-between mb-8 md:mb-10">
           <div className="flex items-center gap-3">
-             <div className="w-2 h-2 rounded-full bg-primary animate-pulse"></div>
-             <span className="text-[10px] font-bold tracking-[0.3em] text-muted-foreground uppercase">/ 我們的願景</span>
+             <span className="text-[10px] font-bold tracking-[0.3em] text-muted-foreground uppercase">/ 願景</span>
           </div>
         </div>
 
         <h2 className="text-3xl sm:text-4xl md:text-6xl font-medium leading-[1.1] tracking-tight text-foreground max-w-4xl mb-10 md:mb-20 font-display">
-          激發多元對話，打造具備 <span className="text-muted-foreground">公平與參與</span> 的新時代。
+          多元對話，打造 <span className="text-muted-foreground">公平參與</span> 的時代。
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
@@ -138,12 +134,16 @@ export default function Home() {
 
       {/* People Section */}
       <section className="py-12 md:py-24 px-6 md:px-12 max-w-7xl mx-auto border-t border-gray-200 dark:border-gray-800 mb-10 md:mb-20">
-        <div className="flex justify-between items-end mb-10 md:mb-16 border-b border-gray-200 dark:border-gray-800 pb-6 md:pb-8">
-          <h2 className="text-xs font-bold tracking-[0.4em] uppercase text-primary">核心成員</h2>
-          <span className="hidden md:block text-muted-foreground text-xs font-medium uppercase tracking-widest">
-            數學無法黨
-          </span>
+        <div className="flex items-center justify-between mb-8 md:mb-10">
+          <div className="flex items-center gap-3">
+             <span className="text-[10px] font-bold tracking-[0.3em] text-muted-foreground uppercase">/ 成員</span>
+          </div>
         </div>
+
+        <h2 className="text-3xl sm:text-4xl md:text-6xl font-medium leading-[1.1] tracking-tight text-foreground max-w-4xl mb-10 md:mb-20 font-display">
+          <span className="text-muted-foreground"><del>優秀</del></span> 的核心成員
+        </h2>
+
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-12 md:gap-y-24">
           {people.map((person, index) => (

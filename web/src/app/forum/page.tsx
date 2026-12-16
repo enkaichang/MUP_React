@@ -57,7 +57,7 @@ export default async function ForumHomePage({
              <span className="text-[10px] font-bold tracking-[0.3em] text-muted-foreground uppercase">/ 數位論壇</span>
           </div>
           <h1 className="text-4xl md:text-7xl font-bold tracking-tighter leading-[1.1] font-display mt-2 md:mt-0">
-            共創<span className="text-primary">共識</span>的對話空間
+            <span className="text-primary">數學無法黨</span>的文章
           </h1>
         </div>
         <div className="flex items-center gap-2 text-muted-foreground italic text-[10px] md:text-xs font-medium uppercase tracking-widest bg-white dark:bg-[#111111] px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-xl">
@@ -147,7 +147,7 @@ export default async function ForumHomePage({
           })
         ) : (
           <div className="text-center py-20 text-muted-foreground space-y-4">
-            <p>目前沒有任何相關議題。</p>
+            <p>目前沒有任何文章。</p>
             {(board || q) && (
               <Link
                 href="/forum"

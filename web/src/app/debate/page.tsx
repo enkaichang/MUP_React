@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { 
-  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle
+  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle, Loader2
 } from 'lucide-react';
 import PostingTermsNotice from '@/components/PostingTermsNotice';
 import { getWaitingRooms, createDebateRoom, getRoomByInviteCode, type DebateRoomData } from '@/app/actions/debate';
@@ -67,7 +67,7 @@ export default function DebatePage() {
           setRoomsError(null);
         }
       } else {
-        setRoomsError('無法載入等待中的房間');
+        setRoomsError('無法載入等待中的辯論');
       }
       setLoadingRooms(false);
 
@@ -113,7 +113,7 @@ export default function DebatePage() {
         router.push(`/debate/${res.room.id}`);
       }
     } catch {
-      setErrorMsg('建立房間失敗，請稍後再試');
+      setErrorMsg('建立辯論失敗，請稍後再試');
     } finally {
       setIsCreating(false);
     }
@@ -135,7 +135,7 @@ export default function DebatePage() {
       } else if (res.room) {
         router.push(`/debate/${res.room.id}?code=${encodeURIComponent(normalizedCode)}`);
       } else {
-        setJoinErrorMsg('找不到該房間');
+        setJoinErrorMsg('找不到該辯論');
       }
     } catch {
       setJoinErrorMsg('查詢邀請碼失敗，請稍後再試');
@@ -168,11 +168,13 @@ export default function DebatePage() {
     setActiveIndex((prev) => (prev - 1 + asyncDebatesData.length) % asyncDebatesData.length);
   };
 
+  const showAsyncSection = !loadingAsync && asyncDebatesData.length > 0;
+
   return (
-    <div className="flex-grow w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 pt-10 pb-28 md:py-16 overflow-hidden">
+    <div className="flex-grow w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-10 md:py-16 overflow-x-clip">
       {/* Async Debates Section (Carousel) */}
-      {!loadingAsync && asyncDebatesData.length > 0 && (
-      <div className="mb-16">
+      {showAsyncSection && (
+      <div>
         <div className="flex items-center justify-between mb-12">
           <div>
             <div className="flex items-center gap-3 mb-2">
@@ -183,7 +185,7 @@ export default function DebatePage() {
             </div>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">熱門議題交鋒</h2>
           </div>
-          <button className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all">
+          <button className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all cursor-pointer">
             檢視全部議題 &rarr;
           </button>
         </div>
@@ -276,10 +278,12 @@ export default function DebatePage() {
           </div>
 
         {/* Carousel Controls */}
+          {asyncDebatesData.length > 1 && (
           <div className="flex justify-center items-center gap-6">
             <button 
               onClick={handlePrev}
-              className="w-12 h-12 rounded-full bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 shadow-sm flex items-center justify-center text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-zinc-800 hover:text-primary dark:hover:text-primary transition-all active:scale-95"
+              aria-label="上一則議題"
+              className="w-12 h-12 rounded-full bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 shadow-sm flex items-center justify-center text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-zinc-800 hover:text-primary dark:hover:text-primary transition-all active:scale-95 cursor-pointer"
             >
               <ChevronLeft className="w-6 h-6" />
             </button>
@@ -289,7 +293,7 @@ export default function DebatePage() {
                 <button 
                   key={i} 
                   onClick={() => setActiveIndex(i)}
-                  className="min-w-[28px] min-h-[44px] flex items-center justify-center group"
+                  className="min-w-[28px] min-h-[44px] flex items-center justify-center group cursor-pointer"
                   aria-label={`Go to slide ${i + 1}`}
                 >
                   <span className={`block h-2 rounded-full transition-all duration-300 ${i === activeIndex ? 'w-8 bg-primary' : 'w-2 bg-gray-300 dark:bg-gray-700 group-hover:bg-gray-400 dark:group-hover:bg-gray-600'}`} />
@@ -299,72 +303,61 @@ export default function DebatePage() {
 
             <button 
               onClick={handleNext}
-              className="w-12 h-12 rounded-full bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 shadow-sm flex items-center justify-center text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-zinc-800 hover:text-primary dark:hover:text-primary transition-all active:scale-95"
+              aria-label="下一則議題"
+              className="w-12 h-12 rounded-full bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 shadow-sm flex items-center justify-center text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-zinc-800 hover:text-primary dark:hover:text-primary transition-all active:scale-95 cursor-pointer"
             >
               <ChevronRight className="w-6 h-6" />
             </button>
           </div>
+          )}
       </div>
       )}
 
-      {/* Floating Action Buttons for Mobile */}
-      <div className="fixed bottom-6 left-6 right-6 z-[60] md:hidden flex gap-3">
-        <button 
-          onClick={() => setIsJoinModalOpen(true)}
-          className="flex-1 h-14 bg-gray-900 text-white rounded-full shadow-2xl flex items-center justify-center gap-2 active:scale-95 transition-all font-bold text-sm border border-gray-700"
-        >
-          <Plus className="w-5 h-5" />
-          加入房間
-        </button>
-        <button 
-          onClick={() => setIsModalOpen(true)}
-          className="flex-[1.5] h-14 bg-primary text-white rounded-full shadow-2xl flex items-center justify-center gap-2 active:scale-95 transition-all font-bold text-sm"
-        >
-          <PlusCircle className="w-5 h-5" />
-          開設新房間
-        </button>
-      </div>
-
       {/* Live Debate Lobby */}
-      <div className="mt-24 pt-16 border-t border-gray-200 dark:border-gray-800">
-        <div className="flex items-center justify-between mb-10">
+      <div className={showAsyncSection ? 'mt-16 pt-16 border-t border-gray-200 dark:border-gray-800' : ''}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-10">
           <div>
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-2 h-2 rounded-full bg-error animate-ping"></div>
-              <span className="text-[10px] text-error font-bold uppercase tracking-[0.3em]">即時辯論房大廳 / LIVE LOBBY</span>
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-error opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-error"></span>
+              </span>
+              <span className="text-[10px] text-error font-bold uppercase tracking-[0.3em]">辯論大廳 / LIVE LOBBY</span>
             </div>
-            <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">正在進行中的現場交鋒</h2>
+            <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">正在進行中的辯論</h2>
           </div>
-          <div className="flex items-center gap-4">
-            <button 
-              onClick={() => setIsJoinModalOpen(true)}
-              className="hidden md:flex items-center gap-2 px-6 py-3 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-all">
-              <Plus className="w-5 h-5" />
-              輸入邀請碼
-            </button>
-            <button 
-              onClick={() => setIsModalOpen(true)}
-              className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all">
-              <PlusCircle className="w-5 h-5" />
-              開設新房間
-            </button>
-          </div>
+          {!loadingRooms && liveRooms.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button 
+                onClick={() => setIsJoinModalOpen(true)}
+                className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full text-sm md:text-base font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-all cursor-pointer">
+                <Plus className="w-5 h-5" />
+                輸入邀請碼
+              </button>
+              <button 
+                onClick={() => setIsModalOpen(true)}
+                className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 bg-primary/10 border border-primary/20 text-primary rounded-full text-sm md:text-base font-bold hover:bg-primary/20 transition-all cursor-pointer">
+                <PlusCircle className="w-5 h-5" />
+                開設新辯論
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {loadingRooms ? (
-            <div className="col-span-full text-center py-12 text-muted-foreground">
-              <span className="material-symbols-outlined text-3xl animate-spin">progress_activity</span>
-              <p className="mt-2 text-sm">載入中...</p>
+            <div className="col-span-full min-h-[260px] flex flex-col items-center justify-center gap-3 text-muted-foreground">
+              <Loader2 className="w-8 h-8 animate-spin text-primary" />
+              <p className="text-sm">載入中...</p>
             </div>
           ) : roomsError ? (
-            <div className="col-span-full text-center h-[300px] flex flex-col items-center justify-center gap-2 text-red-500">
+            <div className="col-span-full min-h-[260px] rounded-[2rem] border border-red-200/60 dark:border-red-900/40 bg-red-50/40 dark:bg-red-950/20 flex flex-col items-center justify-center gap-2 p-8 text-center text-red-500">
               <AlertCircle className="w-6 h-6" />
               <p className="text-sm font-bold">{roomsError}</p>
             </div>
           ) : liveRooms.length > 0 ? (
             liveRooms.map((room) => (
-              <Link key={room.id} href={`/debate/${room.id}`} className="group block bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-6 md:p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 dark:hover:border-primary/40 transition-all duration-500">
+              <Link key={room.id} href={`/debate/${room.id}`} className="group flex flex-col h-full bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-6 md:p-8 hover:-translate-y-2 hover:shadow-2xl hover:border-primary/40 dark:hover:border-primary/40 transition-all duration-500">
                 <div className="flex justify-between items-start mb-6">
                   <span className="px-3 py-1 bg-gray-100 dark:bg-gray-800 text-muted-foreground text-[10px] font-bold uppercase tracking-widest rounded-full">自訂主題</span>
                   <div className="flex items-center gap-1.5 text-xs text-error font-bold">
@@ -372,13 +365,13 @@ export default function DebatePage() {
                     WAITING
                   </div>
                 </div>
-                <h3 className="text-xl font-semibold leading-tight mb-4 group-hover:text-primary transition-colors line-clamp-2">
+                <h3 className="text-xl font-semibold leading-tight mb-4 group-hover:text-primary transition-colors line-clamp-2 break-words">
                   {room.custom_topic_title || '無標題'}
                 </h3>
-                <p className="text-sm text-muted-foreground line-clamp-2 mb-4">
+                <p className="text-sm text-muted-foreground line-clamp-2 break-words mb-4">
                   {room.custom_topic_description || '無描述'}
                 </p>
-                <div className="flex items-center gap-4 text-sm text-muted-foreground mt-auto">
+                <div className="flex items-center gap-4 text-sm text-muted-foreground mt-auto pt-4 border-t border-gray-100 dark:border-gray-800/80">
                   <div className="flex items-center gap-2">
                     <Clock className="w-4 h-4" />
                     <span className="text-xs">等待對手加入</span>
@@ -387,8 +380,27 @@ export default function DebatePage() {
               </Link>
             ))
           ) : (
-            <div className="col-span-full text-center h-[300px] flex items-center justify-center text-muted-foreground">
-              <p>目前沒有等待中的房間，快來開設一個吧！</p>
+            <div className="col-span-full min-h-[260px] rounded-[2rem] border border-dashed border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-white/[0.02] flex flex-col items-center justify-center gap-4 p-8 text-center text-muted-foreground">
+              <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+                <Radio className="w-6 h-6" />
+              </div>
+              <p>目前沒有等待中的辯論</p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  onClick={() => setIsJoinModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full text-sm font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  輸入邀請碼
+                </button>
+                <button
+                  onClick={() => setIsModalOpen(true)}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-white dark:text-slate-950 rounded-full text-sm font-bold hover:bg-primary/90 transition-colors cursor-pointer"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  開設新辯論
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -396,12 +408,18 @@ export default function DebatePage() {
 
       {/* Create Room Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300">
+        <div
+          onClick={() => setIsModalOpen(false)}
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300"
+          >
             <button 
               onClick={() => setIsModalOpen(false)} 
-              aria-label="關閉建立房間視窗"
-              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              aria-label="關閉建立辯論視窗"
+              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
             >
               <X className="w-6 h-6" />
             </button>
@@ -437,24 +455,24 @@ export default function DebatePage() {
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'pro' ? 'border-primary bg-primary text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-primary/50 dark:hover:border-primary/50'}`}>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'pro' ? 'border-primary bg-primary text-white dark:text-slate-950' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-primary/50 dark:hover:border-primary/50'}`}>
                   <input type="radio" name="stance" value="pro" checked={stance === 'pro'} onChange={() => setStance('pro')} className="hidden" />
-                  👍 正方（贊成）
+                  正方（贊成）
                 </label>
                 <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'con' ? 'border-red-500 bg-red-500 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-red-500/50 dark:hover:border-red-500/50'}`}>
                   <input type="radio" name="stance" value="con" checked={stance === 'con'} onChange={() => setStance('con')} className="hidden" />
-                  👎 反方（反對）
+                  反方（反對）
                 </label>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
                 <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'public' ? 'border-primary bg-primary/5 text-primary' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-primary/50 dark:hover:border-primary/50'}`}>
                   <input type="radio" name="visibility" value="public" checked={visibility === 'public'} onChange={() => setVisibility('public')} className="hidden" />
-                  🌍 公開（大廳可見）
+                  公開（大廳可見）
                 </label>
                 <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${visibility === 'private' ? 'border-gray-800 dark:border-gray-600 bg-gray-50 dark:bg-gray-800 text-gray-800 dark:text-gray-200' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500'}`}>
                   <input type="radio" name="visibility" value="private" checked={visibility === 'private'} onChange={() => setVisibility('private')} className="hidden" />
-                  🔒 私人（僅邀請碼）
+                  私人（僅邀請碼）
                 </label>
               </div>
 
@@ -470,17 +488,17 @@ export default function DebatePage() {
               <button 
                 onClick={handleCreateRoom}
                 disabled={isCreating}
-                className="w-full py-4 bg-primary text-white rounded-full font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full py-4 bg-primary text-white dark:text-slate-950 rounded-full font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isCreating ? (
                   <>
-                    <span className="material-symbols-outlined animate-spin text-xl">progress_activity</span>
+                    <Loader2 className="w-5 h-5 animate-spin" />
                     建立中...
                   </>
                 ) : (
                   <>
                     <PlusCircle className="w-5 h-5" />
-                    建立辯論房間
+                    建立辯論
                   </>
                 )}
               </button>
@@ -491,12 +509,18 @@ export default function DebatePage() {
 
       {/* Join Room Modal */}
       {isJoinModalOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300">
+        <div
+          onClick={() => setIsJoinModalOpen(false)}
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300"
+          >
             <button 
               onClick={() => setIsJoinModalOpen(false)} 
-              aria-label="關閉加入房間視窗"
-              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+              aria-label="關閉加入辯論視窗"
+              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
             >
               <X className="w-6 h-6" />
             </button>
@@ -504,7 +528,7 @@ export default function DebatePage() {
               <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 mb-3 sm:mb-4">
                 <Plus className="w-7 h-7 sm:w-8 sm:h-8" />
               </div>
-              <h3 className="text-2xl font-bold text-foreground font-display">加入私人房間</h3>
+              <h3 className="text-2xl font-bold text-foreground font-display">加入私人辯論</h3>
               <p className="text-sm text-muted-foreground mt-2">請輸入邀請碼</p>
             </div>
             
@@ -531,17 +555,17 @@ export default function DebatePage() {
               <button 
                 onClick={handleJoinRoom}
                 disabled={isJoining}
-                className="w-full py-4 bg-gray-900 text-white rounded-full font-bold text-lg hover:bg-gray-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full py-4 bg-gray-900 dark:bg-white text-white dark:text-gray-900 rounded-full font-bold text-lg hover:bg-gray-800 dark:hover:bg-gray-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isJoining ? (
                   <>
-                    <span className="material-symbols-outlined animate-spin text-xl">progress_activity</span>
+                    <Loader2 className="w-5 h-5 animate-spin" />
                     加入中...
                   </>
                 ) : (
                   <>
                     <Plus className="w-5 h-5" />
-                    進入房間
+                    進入辯論
                   </>
                 )}
               </button>
