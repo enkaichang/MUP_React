@@ -1,5 +1,5 @@
 export function sanitizeUrl(url?: string | null, fallback = '#'): string {
-  if (!url) return fallback;
+  if (typeof url !== 'string' || !url) return fallback;
   const trimmed = url.trim();
   if (!trimmed) return fallback;
 

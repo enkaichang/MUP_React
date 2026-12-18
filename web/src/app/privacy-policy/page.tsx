@@ -35,12 +35,12 @@ export default function PrivacyPolicyPage() {
       <div className="space-y-6">
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">01</span>
+            <span className="text-primary font-bold opacity-60 text-xl">01</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">我們蒐集的資料</h2>
           </div>
-          <p className="text-gray-600 dark:text-gray-300 leading-relaxed">為提供完整的論壇與辯論功能，我們會在您註冊及使用服務時蒐集以下資料：</p>
+          <p className="text-gray-600 dark:text-gray-300 leading-relaxed">為提供完整的論壇與辯論功能，我們會在您透過 Google 帳號登入及使用服務時蒐集以下資料：</p>
           <ul className="list-disc list-inside text-gray-600 dark:text-gray-300 leading-relaxed mt-3 space-y-2">
-            <li><span className="font-semibold text-gray-900 dark:text-white">帳號資料：</span>您註冊時提供的使用者名稱、電子郵件信箱與密碼（以加密形式儲存）。</li>
+            <li><span className="font-semibold text-gray-900 dark:text-white">帳號資料：</span>透過 Google OAuth 取得您的基本 Google 帳號資訊（電子郵件信箱、名稱與頭像）。本站不蒐集亦不儲存任何密碼。</li>
             <li><span className="font-semibold text-gray-900 dark:text-white">個人檔案：</span>您自行填寫的暱稱、頭像、自我介紹等公開資訊。</li>
             <li><span className="font-semibold text-gray-900 dark:text-white">發表與互動紀錄：</span>您發布的文章、留言、留言支持/反對反應、文章按讚、投票紀錄（這些互動與投票將與您的帳號關聯）與辯論發言紀錄。</li>
           </ul>
@@ -48,14 +48,13 @@ export default function PrivacyPolicyPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">02</span>
+            <span className="text-primary font-bold opacity-60 text-xl">02</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">資料的使用方式</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">我們基於以下目的使用您的資料：</p>
           <ul className="list-disc list-inside text-gray-600 dark:text-gray-300 leading-relaxed mt-3 space-y-2">
             <li>建立並維護您的帳號，提供登入與身分驗證。</li>
             <li>呈現您在論壇中的發表內容與互動紀錄。</li>
-            <li>發送帳號驗證、密碼重設及重要通知信件。</li>
             <li>維護站內安全、防止濫用與處理違規行為。</li>
             <li>分析使用趨勢，以改善本站功能與使用者體驗。</li>
           </ul>
@@ -63,7 +62,7 @@ export default function PrivacyPolicyPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">03</span>
+            <span className="text-primary font-bold opacity-60 text-xl">03</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">資料的分享對象</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">我們<span className="font-semibold text-gray-900 dark:text-white">不會出售</span>您的個人資料。除下列情形外，我們不會將您的資料提供給第三方：</p>
@@ -76,7 +75,7 @@ export default function PrivacyPolicyPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">04</span>
+            <span className="text-primary font-bold opacity-60 text-xl">04</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">本機儲存與登入狀態</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
@@ -86,17 +85,17 @@ export default function PrivacyPolicyPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">05</span>
+            <span className="text-primary font-bold opacity-60 text-xl">05</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">資料的保存與安全</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-            我們採用合理之技術與管理措施保護您的個人資料，包含密碼加密儲存與傳輸加密。您的資料將保存至帳號刪除或不再需要為止。儘管我們盡力保護，網際網路傳輸無法保證絕對安全，請妥善保管您的帳號密碼。
+            我們採用合理之技術與管理措施保護您的個人資料，包含資料傳輸加密等防護機制。您的資料將保存至帳號刪除或不再需要為止。儘管我們盡力保護，網際網路傳輸無法保證絕對安全，請妥善保管您的 Google 帳號與登入裝置安全。
           </p>
         </section>
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">06</span>
+            <span className="text-primary font-bold opacity-60 text-xl">06</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">您的權利</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">依據相關個人資料保護法令，您對自身資料享有下列權利：</p>
@@ -111,7 +110,7 @@ export default function PrivacyPolicyPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">07</span>
+            <span className="text-primary font-bold opacity-60 text-xl">07</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">AI 服務與第三方處理</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">本站提供 AI 辯論評分與 AI 論壇留言總結服務：</p>
@@ -124,7 +123,7 @@ export default function PrivacyPolicyPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">08</span>
+            <span className="text-primary font-bold opacity-60 text-xl">08</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">聲明之變更</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
@@ -134,7 +133,7 @@ export default function PrivacyPolicyPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">09</span>
+            <span className="text-primary font-bold opacity-60 text-xl">09</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">聯絡我們</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">

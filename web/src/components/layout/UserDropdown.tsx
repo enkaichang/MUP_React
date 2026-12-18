@@ -55,7 +55,7 @@ export function UserDropdown({ user }: { user: NavbarUser }) {
           {avatarType === 'google' && avatarUrl ? (
             <Image src={avatarUrl} alt={displayName} width={40} height={40} className="object-cover w-full h-full" />
           ) : avatarType === 'character' || avatarType === 'emoji' ? (
-            <span>{avatarValue}</span>
+            <span>{avatarValue || initial}</span>
           ) : avatarUrl && avatarType === 'default' ? (
             <Image src={avatarUrl} alt={displayName} width={40} height={40} className="object-cover w-full h-full" />
           ) : (
@@ -94,7 +94,7 @@ export function UserDropdown({ user }: { user: NavbarUser }) {
             <form action={logout}>
               <button 
                 type="submit"
-                className="flex items-center gap-3 px-3 py-2 min-h-[44px] text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-full transition-colors w-full text-left font-bold"
+                className="flex items-center gap-3 px-3 py-2 min-h-[44px] text-sm text-error hover:bg-error/10 rounded-full transition-colors w-full text-left font-bold"
               >
                 <LogOut className="w-4 h-4" />
                 登出

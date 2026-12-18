@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto'
 import { NextResponse } from 'next/server'
 import { createClient } from '@/utils/supabase/server'
 import { createAdminClient } from '@/utils/supabase/admin'
@@ -42,14 +43,36 @@ export async function GET(request: Request) {
             }
           }
         } else {
-          // 若為全新帳號，才建立新紀錄
-          const { error: insertError } = await supabaseAdmin.from('users').insert({
-            user_id: user.id,
-            email: email,
-            username: displayName,
-            display_name: displayName,
-            role: 'user',
-          })
+          // 若為全新帳號，才建立新紀錄；若 username 重複 (23505)，自動加上隨機後綴重試
+          let candidateUsername = displayName
+          let insertError = null
+
+          for (let attempt = 0; attempt <= 5; attempt++) {
+            const { error } = await supabaseAdmin.from('users').insert({
+              user_id: user.id,
+              email: email,
+              username: candidateUsername,
+              display_name: displayName,
+              role: 'user',
+            })
+            insertError = error
+            if (!insertError || insertError.code !== '23505') {
+              break
+            }
+            candidateUsername = `${displayName}_${randomBytes(2).toString('hex')}`
+          }
+
+          if (insertError?.code === '23505') {
+            const { error: fallbackError } = await supabaseAdmin.from('users').insert({
+              user_id: user.id,
+              email: email,
+              username: `user_${user.id.slice(0, 8)}`,
+              display_name: displayName,
+              role: 'user',
+            })
+            insertError = fallbackError
+          }
+
           if (insertError) {
             console.error('Error inserting user record in auth callback:', insertError)
           }

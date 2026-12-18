@@ -35,9 +35,15 @@ function getOptionHasVoted(opt: PollOptionView, currentUserId?: string): boolean
 }
 
 export function ArticlePoll({ articleId, initialPoll, currentUserId, question = "公投討論投票" }: ArticlePollProps) {
+  const [prevInitialPoll, setPrevInitialPoll] = useState<PollView>(initialPoll);
   const [poll, setPoll] = useState<PollView>(initialPoll);
   const [isVoting, setIsVoting] = useState(false);
   const router = useRouter();
+
+  if (initialPoll !== prevInitialPoll) {
+    setPrevInitialPoll(initialPoll);
+    setPoll(initialPoll);
+  }
 
   if (!poll || !poll.options) return null;
 
@@ -52,6 +58,8 @@ export function ArticlePoll({ articleId, initialPoll, currentUserId, question = 
     
     if (isVoting) return;
     setIsVoting(true);
+
+    const previousPoll = poll;
 
     // Optimistic update
     const newOptions: PollOptionView[] = poll.options.map(opt => {
@@ -85,15 +93,19 @@ export function ArticlePoll({ articleId, initialPoll, currentUserId, question = 
 
     setPoll({ ...poll, options: newOptions });
 
-    // Server request
-    const res = await votePoll(articleId, optionId);
-    if (!res.success) {
-      alert(res.message || '投票失敗');
-      // Revert if failed (simplest way is to refresh from server, but here we can just router.refresh())
-      router.refresh();
+    try {
+      const res = await votePoll(articleId, optionId);
+      if (!res.success) {
+        setPoll(previousPoll);
+        alert(res.message || '投票失敗');
+        router.refresh();
+      }
+    } catch {
+      setPoll(previousPoll);
+      alert('投票失敗，請稍後再試');
+    } finally {
+      setIsVoting(false);
     }
-    
-    setIsVoting(false);
   };
 
   return (

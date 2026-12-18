@@ -22,7 +22,7 @@ export default function AboutPage() {
       <div className="space-y-6">
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">01</span>
+            <span className="text-primary font-bold opacity-60 text-xl">01</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">網站初期</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
@@ -38,7 +38,7 @@ export default function AboutPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">02</span>
+            <span className="text-primary font-bold opacity-60 text-xl">02</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">第二版網站</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
@@ -52,7 +52,7 @@ export default function AboutPage() {
 
         <section className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-800 p-6 md:p-8 rounded-3xl shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-baseline gap-3 mb-4">
-            <span className="text-blue-600 dark:text-blue-400 font-bold opacity-60 text-xl">03</span>
+            <span className="text-primary font-bold opacity-60 text-xl">03</span>
             <h2 className="text-2xl md:text-3xl text-gray-900 dark:text-white font-bold">第三版網站（此網站）</h2>
           </div>
           <p className="text-gray-600 dark:text-gray-300 leading-relaxed">

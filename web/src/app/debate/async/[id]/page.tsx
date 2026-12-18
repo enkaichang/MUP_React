@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useState, useEffect, useCallback } from 'react';
+import { use, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Users, Clock, CheckCircle2, ThumbsUp, MessageCircle,
   XCircle, Plus, X, Trash2
@@ -23,18 +23,34 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
-  const [newStance, setNewStance] = useState<'pro' | 'con' | 'neutral'>('pro');
+  const [newStance, setNewStance] = useState<'pro' | 'con'>('pro');
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const likingPostIdsRef = useRef<Set<string>>(new Set());
+  const deletingPostIdsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // To fetch current user
   useEffect(() => {
+    let cancelled = false;
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) {
-        setCurrentUserId(data.user.id);
-      }
-    });
+    supabase.auth.getUser()
+      .then(({ data }) => {
+        if (!cancelled && data.user) {
+          setCurrentUserId(data.user.id);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const fetchData = useCallback(async () => {
@@ -43,12 +59,15 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
         getArticle(id),
         getAsyncDebatePosts(id)
       ]);
+      if (!isMountedRef.current) return;
       setArticle(fetchedArticle);
       setPosts(fetchedPosts);
     } catch (err) {
       console.error('Failed to fetch async debate:', err);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [id]);
 
@@ -79,18 +98,28 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
   }, [id]);
 
   const handleCreatePost = async () => {
-    if (!newTitle.trim() || !newContent.trim()) return;
+    if (!newTitle.trim() || !newContent.trim() || isSubmitting) return;
     setIsSubmitting(true);
-    const res = await createAsyncDebatePost(id, newTitle, newContent, newStance, replyingTo);
-    setIsSubmitting(false);
-    if (res.success) {
-      setIsModalOpen(false);
-      setReplyingTo(null);
-      setNewTitle('');
-      setNewContent('');
-      fetchData(); // refresh posts
-    } else {
-      alert('發布失敗: ' + res.error);
+    try {
+      const res = await createAsyncDebatePost(id, newTitle, newContent, newStance, replyingTo);
+      if (!isMountedRef.current) return;
+      if (res.success) {
+        setIsModalOpen(false);
+        setReplyingTo(null);
+        setNewTitle('');
+        setNewContent('');
+        await fetchData(); // refresh posts
+      } else {
+        alert('發布失敗: ' + (res.error || '請稍後再試'));
+      }
+    } catch {
+      if (isMountedRef.current) {
+        alert('發布失敗，請稍後再試');
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -99,6 +128,12 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
       alert('請先登入');
       return;
     }
+    if (likingPostIdsRef.current.has(postId)) return;
+    likingPostIdsRef.current.add(postId);
+
+    const previousPost = posts.find((p) => p.id === postId);
+    const previousLikes = previousPost?.liked_by_users ? [...previousPost.liked_by_users] : null;
+
     // Optimistic UI update
     setPosts(prev => prev.map(p => {
       if (p.id === postId) {
@@ -111,16 +146,46 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
       }
       return p;
     }));
-    await likeAsyncDebatePost(postId);
+
+    try {
+      const res = await likeAsyncDebatePost(postId);
+      if (!isMountedRef.current) return;
+      if (res.success && Array.isArray(res.liked_by_users)) {
+        setPosts(prev => prev.map(p => (p.id === postId ? { ...p, liked_by_users: res.liked_by_users! } : p)));
+      } else if (res.error) {
+        if (previousLikes !== null) {
+          setPosts(prev => prev.map(p => (p.id === postId ? { ...p, liked_by_users: previousLikes } : p)));
+        }
+        alert('操作失敗: ' + res.error);
+      }
+    } catch {
+      if (isMountedRef.current && previousLikes !== null) {
+        setPosts(prev => prev.map(p => (p.id === postId ? { ...p, liked_by_users: previousLikes } : p)));
+        alert('操作失敗，請稍後再試');
+      }
+    } finally {
+      likingPostIdsRef.current.delete(postId);
+    }
   };
 
   const handleDelete = async (postId: string) => {
+    if (deletingPostIdsRef.current.has(postId)) return;
     if (!confirm('確定要刪除這則論述嗎？')) return;
-    const res = await deleteAsyncDebatePost(postId);
-    if (res.success) {
-      setPosts(prev => prev.filter(p => p.id !== postId));
-    } else {
-      alert('刪除失敗: ' + res.error);
+    deletingPostIdsRef.current.add(postId);
+    try {
+      const res = await deleteAsyncDebatePost(postId);
+      if (!isMountedRef.current) return;
+      if (res.success) {
+        setPosts(prev => prev.filter(p => p.id !== postId && p.parent_post_id !== postId));
+      } else {
+        alert('刪除失敗: ' + (res.error || '請稍後再試'));
+      }
+    } catch {
+      if (isMountedRef.current) {
+        alert('刪除失敗，請稍後再試');
+      }
+    } finally {
+      deletingPostIdsRef.current.delete(postId);
     }
   };
 
@@ -149,7 +214,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
 
     return (
       <div key={post.id} className="space-y-4 min-w-0">
-        <article className={`bg-white border border-gray-200 rounded-[2rem] p-5 sm:p-8 space-y-4 hover:border-${isPro ? 'success' : 'error'}/30 transition-colors group relative min-w-0`}>
+        <article className={`bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-5 sm:p-8 space-y-4 ${isPro ? 'hover:border-success/30' : 'hover:border-error/30'} transition-colors group relative min-w-0`}>
           {isAuthor && (
             <button
               onClick={() => handleDelete(post.id)}
@@ -169,7 +234,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
               <p className="text-[10px] text-muted-foreground">{new Date(post.created_at).toLocaleString()}</p>
             </div>
           </div>
-          <h3 className={`text-xl font-semibold leading-snug break-words group-hover:text-${isPro ? 'success' : 'error'} transition-colors`}>
+          <h3 className={`text-xl font-semibold leading-snug break-words ${isPro ? 'group-hover:text-success' : 'group-hover:text-error'} transition-colors`}>
             {post.title}
           </h3>
           <p className="text-muted-foreground text-sm leading-relaxed whitespace-pre-wrap break-words">
@@ -186,7 +251,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
               <button
                 onClick={() => {
                   setReplyingTo(post.id);
-                  setNewStance(post.stance);
+                  setNewStance(post.stance === 'con' ? 'con' : 'pro');
                   setNewTitle(`回覆: ${post.title}`);
                   setIsModalOpen(true);
                 }}
@@ -195,7 +260,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                 <MessageCircle className="w-4 h-4" /> 回覆 ({postReplies.length})
               </button>
             </div>
-            <Link href={`/forum/${article.id}`} className={`text-xs font-bold min-h-[44px] inline-flex items-center px-1 text-${isPro ? 'success' : 'error'}`}>檢視文章</Link>
+            <Link href={`/forum/${article.id}`} className={`text-xs font-bold min-h-[44px] inline-flex items-center px-1 ${isPro ? 'text-success' : 'text-error'}`}>檢視文章</Link>
           </div>
         </article>
 
@@ -203,10 +268,11 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
         {postReplies.length > 0 && (
           <div className="pl-3 ml-2 sm:pl-6 md:pl-10 sm:ml-4 space-y-4 border-l-2 border-gray-100 mt-2">
             {postReplies.map(reply => {
+              const isReplyPro = reply.stance === 'pro';
               const isReplyAuthor = currentUserId === reply.user_id;
               const hasReplyLiked = currentUserId && (reply.liked_by_users || []).includes(currentUserId);
               return (
-                <article key={reply.id} className={`bg-gray-50 border border-gray-100 rounded-2xl p-4 sm:p-5 space-y-3 relative group min-w-0`}>
+                <article key={reply.id} className={`bg-gray-50 dark:bg-[#161616] border border-gray-100 dark:border-gray-800 rounded-2xl p-4 sm:p-5 space-y-3 relative group min-w-0`}>
                   {isReplyAuthor && (
                     <button
                       onClick={() => handleDelete(reply.id)}
@@ -222,7 +288,12 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                       {(reply.author_profile?.display_name || reply.author_profile?.username || 'U')[0].toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold truncate">{reply.author_profile?.display_name || reply.author_profile?.username || '匿名用戶'}</p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold truncate">{reply.author_profile?.display_name || reply.author_profile?.username || '匿名用戶'}</p>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${isReplyPro ? 'bg-success/10 text-success' : 'bg-error/10 text-error'}`}>
+                          {isReplyPro ? '支持' : '反對'}
+                        </span>
+                      </div>
                       <p className="text-[10px] text-muted-foreground">{new Date(reply.created_at).toLocaleString()}</p>
                     </div>
                   </div>
@@ -233,7 +304,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                   <div className="pt-2 flex items-center justify-between border-t border-gray-200">
                     <button
                       onClick={() => handleLike(reply.id)}
-                      className={`flex items-center gap-1.5 text-xs font-bold min-h-[44px] px-2 -ml-2 transition-colors ${hasReplyLiked ? (isPro ? 'text-success' : 'text-error') : 'text-muted-foreground hover:text-primary'}`}
+                      className={`flex items-center gap-1.5 text-xs font-bold min-h-[44px] px-2 -ml-2 transition-colors ${hasReplyLiked ? (isReplyPro ? 'text-success' : 'text-error') : 'text-muted-foreground hover:text-primary'}`}
                     >
                       <ThumbsUp className={`w-3.5 h-3.5 ${hasReplyLiked ? 'fill-current' : ''}`} /> {(reply.liked_by_users || []).length}
                     </button>
@@ -278,7 +349,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
             <span className="text-success whitespace-nowrap">支持 ({proPercent}%)</span>
             <span className="text-error whitespace-nowrap">反對 ({conPercent}%)</span>
           </div>
-          <div className="w-full h-5 sm:h-10 bg-card-bg rounded-2xl border border-gray-200 overflow-hidden relative flex">
+          <div className="w-full h-5 sm:h-10 bg-muted rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden relative flex">
             <div className="h-full bg-success/20 flex items-center px-2 sm:px-4 transition-all duration-1000 overflow-hidden" style={{ width: `${proPercent}%` }}>
               {proPercent >= 22 && (
                 <span className="hidden sm:inline text-success text-xs font-bold whitespace-nowrap">支持 ({proPercent}%)</span>
@@ -402,7 +473,37 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
 
             <div className="space-y-5 sm:space-y-6">
               <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">貼文標題</label>
+                <label className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">立場選擇</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setNewStance('pro')}
+                    className={`min-h-[44px] px-4 py-2.5 rounded-xl border-2 text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+                      newStance === 'pro'
+                        ? 'border-success bg-success text-white'
+                        : 'border-gray-200 dark:border-gray-700 text-muted-foreground hover:border-success/50'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    支持（正方）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewStance('con')}
+                    className={`min-h-[44px] px-4 py-2.5 rounded-xl border-2 text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+                      newStance === 'con'
+                        ? 'border-error bg-error text-white'
+                        : 'border-gray-200 dark:border-gray-700 text-muted-foreground hover:border-error/50'
+                    }`}
+                  >
+                    <XCircle className="w-4 h-4" />
+                    反對（反方）
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">貼文標題</label>
                 <input
                   type="text"
                   value={newTitle}

@@ -29,7 +29,14 @@ export default async function Navbar() {
       user.email?.split('@')[0] ||
       'User'
 
-    const rawAvatarUrl = meta.avatar_url || meta.picture || ''
+    const identityAvatarUrls = (user.identities ?? []).flatMap((identity) => {
+      const data = identity.identity_data as Record<string, unknown> | undefined
+      return [data?.avatar_url, data?.picture]
+    })
+    const rawAvatarUrl =
+      [meta.avatar_url, meta.picture, ...identityAvatarUrls].find(
+        (val): val is string => typeof val === 'string' && val.trim().length > 0
+      )?.trim() || ''
 
     navbarUser = {
       id: user.id,

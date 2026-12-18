@@ -47,13 +47,21 @@ const ALLOWED_ATTR = ['href', 'target', 'rel', 'src', 'alt', 'title', 'class'];
 const ALLOWED_URI_REGEXP =
   /^(?:(?:https?|mailto):|\/(?!\/)|data:image\/(?:png|jpeg|jpg|gif|webp);base64,)/i;
 
+const SAFE_LINK_URI_REGEXP = /^(?:(?:https?|mailto):|\/(?!\/))/i;
+
 let linkHookRegistered = false;
 
 function ensureSafeLinkHook() {
   if (linkHookRegistered) return;
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'A' && node.getAttribute('target') === '_blank') {
-      node.setAttribute('rel', 'noopener noreferrer');
+    if (node.tagName === 'A') {
+      const href = node.getAttribute('href');
+      if (href && !SAFE_LINK_URI_REGEXP.test(href.trim())) {
+        node.removeAttribute('href');
+      }
+      if (node.getAttribute('target') === '_blank') {
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
     }
     if (node.tagName === 'IMG') {
       const src = node.getAttribute('src');

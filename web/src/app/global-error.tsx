@@ -18,7 +18,7 @@ export default function GlobalError({
     <html lang="zh-TW">
       <body className="min-h-screen flex items-center justify-center bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 px-6 py-20 font-sans antialiased">
         <div className="max-w-lg w-full border border-neutral-200 dark:border-neutral-800 rounded-[2.5rem] p-8 md:p-12 text-center shadow-sm">
-          <div className="inline-flex items-center px-3 py-1 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 text-[10px] font-bold uppercase tracking-[0.2em] mb-6">
+          <div className="inline-flex items-center px-3 py-1 rounded-full bg-[#D15E5E]/10 text-[#D15E5E] text-[10px] font-bold uppercase tracking-[0.2em] mb-6">
             系統錯誤
           </div>
           <h1 className="text-3xl md:text-4xl font-black tracking-tight mb-4">

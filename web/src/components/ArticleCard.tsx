@@ -1,16 +1,19 @@
+'use client';
+
 import Link from 'next/link';
 import { formatDistanceToNow } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import { MessageSquare, ThumbsUp, Eye, Pin } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { ArticleWithScore } from '@/types/supabase';
+import { countArticleComments } from '@/utils/articleStats';
 
 interface ArticleCardProps {
   article: ArticleWithScore;
 }
 
 export function ArticleCard({ article }: ArticleCardProps) {
-  const commentCount = article._comment_count || 0;
+  const commentCount = article._comment_count ?? countArticleComments(article.comments);
   const likeCount = Array.isArray(article.likes) ? article.likes.length : 0;
   const viewCount = article.views || 0;
   
@@ -42,10 +45,10 @@ export function ArticleCard({ article }: ArticleCardProps) {
         
         <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
           <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2 min-w-0 flex-1 break-words">
-            {article.pinned && <Pin className="w-5 h-5 text-red-500 fill-current shrink-0" />}
+            {article.pinned && <Pin className="w-5 h-5 text-primary fill-current shrink-0" />}
             <span className="min-w-0 break-words">{article.title}</span>
           </h2>
-          <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0">{dateText}</span>
+          <span suppressHydrationWarning className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0">{dateText}</span>
         </div>
         
         <p className="text-gray-600 dark:text-gray-300 text-sm mb-4 line-clamp-3 break-words">

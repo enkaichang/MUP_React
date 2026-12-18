@@ -60,12 +60,16 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
   const reactionTimeoutsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const voteFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const isMountedRef = useRef(true);
 
   const supabase = useMemo(() => createClient(), []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     const reactionTimeouts = reactionTimeoutsRef.current;
     return () => {
+      isMountedRef.current = false;
       reactionTimeouts.forEach((timer) => clearTimeout(timer));
       reactionTimeouts.clear();
       if (voteFeedbackTimerRef.current) {
@@ -73,6 +77,20 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
         voteFeedbackTimerRef.current = null;
       }
     };
+  }, []);
+
+  const spawnReaction = useCallback((emoji: string) => {
+    if (!isMountedRef.current) return;
+    const newId = reactionIdCounter.current++;
+    const left = Math.random() * 80 + 10; // 10% to 90%
+    setReactions((prev) => [...prev.slice(-29), { id: newId, emoji, left }]);
+
+    const timer = setTimeout(() => {
+      reactionTimeoutsRef.current.delete(timer);
+      if (!isMountedRef.current) return;
+      setReactions((prev) => prev.filter((r) => r.id !== newId));
+    }, 2000);
+    reactionTimeoutsRef.current.add(timer);
   }, []);
 
   const applyRoomData = useCallback((nextRoom: ExtendedRoomData) => {
@@ -91,13 +109,17 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
     hasAutoOpenedJudgeRef.current = false;
 
     const resyncRoomAndMessages = async () => {
-      const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
-      if (cancelled) return;
-      if (roomRes.room) {
-        applyRoomData(roomRes.room as ExtendedRoomData);
-      }
-      if (msgRes.messages) {
-        setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+      try {
+        const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+        if (cancelled) return;
+        if (roomRes.room) {
+          applyRoomData(roomRes.room as ExtendedRoomData);
+        }
+        if (msgRes.messages) {
+          setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+        }
+      } catch (err) {
+        console.error('Spectate resyncRoomAndMessages error:', err);
       }
     };
 
@@ -107,6 +129,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
       setRoomError(null);
       setIsLoadingRoom(true);
       setUserVote(null);
+      setMessages([]);
       try {
         const [{ data: { user } }, roomRes, msgRes] = await Promise.all([
           supabase.auth.getUser(),
@@ -139,8 +162,20 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
     }
     init();
 
+    const ALLOWED_REACTIONS = new Set(['認同', '精彩', '命中', '火力']);
     const channel = supabase
       .channel(`spectate_room:${id}`)
+      .on(
+        'broadcast',
+        { event: 'reaction' },
+        ({ payload }) => {
+          if (cancelled) return;
+          const emoji = typeof payload?.emoji === 'string' ? payload.emoji : '';
+          if (ALLOWED_REACTIONS.has(emoji)) {
+            spawnReaction(emoji);
+          }
+        }
+      )
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'debate_messages', filter: `room_id=eq.${id}` },
@@ -155,11 +190,18 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` },
         async (payload) => {
-          const updated = await getRoom(id);
-          if (cancelled) return;
-          if (updated.room) {
-            applyRoomData(updated.room as ExtendedRoomData);
-          } else if (payload.new) {
+          try {
+            const updated = await getRoom(id);
+            if (cancelled) return;
+            if (updated.room) {
+              applyRoomData(updated.room as ExtendedRoomData);
+              return;
+            }
+          } catch (err) {
+            console.error('Spectate debate_rooms update sync error:', err);
+            if (cancelled) return;
+          }
+          if (payload.new) {
             const raw = payload.new as Partial<ExtendedRoomData>;
             setRoom((prev) =>
               prev
@@ -209,10 +251,14 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
               );
             }
           }
-          const updated = await getRoom(id);
-          if (cancelled) return;
-          if (updated.room) {
-            applyRoomData(updated.room as ExtendedRoomData);
+          try {
+            const updated = await getRoom(id);
+            if (cancelled) return;
+            if (updated.room) {
+              applyRoomData(updated.room as ExtendedRoomData);
+            }
+          } catch (err) {
+            console.error('Spectate debate_judgments sync error:', err);
           }
         }
       )
@@ -235,11 +281,14 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
         }
       });
 
+    channelRef.current = channel;
+
     return () => {
       cancelled = true;
+      channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [id, supabase, applyRoomData]);
+  }, [id, supabase, applyRoomData, spawnReaction]);
 
   useEffect(() => {
     if (chatContainerRef.current) {
@@ -303,15 +352,12 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
   };
 
   const sendReaction = (emoji: string) => {
-    const newId = reactionIdCounter.current++;
-    const left = Math.random() * 80 + 10; // 10% to 90%
-    setReactions((prev) => [...prev, { id: newId, emoji, left }]);
-
-    const timer = setTimeout(() => {
-      reactionTimeoutsRef.current.delete(timer);
-      setReactions((prev) => prev.filter((r) => r.id !== newId));
-    }, 2000);
-    reactionTimeoutsRef.current.add(timer);
+    spawnReaction(emoji);
+    channelRef.current?.send({
+      type: 'broadcast',
+      event: 'reaction',
+      payload: { emoji },
+    }).catch(() => {});
   };
 
   if (isLoadingRoom && !room && !roomError) {
@@ -361,7 +407,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 py-2 md:py-3 flex-shrink-0 mb-3 md:mb-4 bg-white dark:bg-zinc-900 px-3 sm:px-4 rounded-2xl border border-gray-200 dark:border-zinc-800 shadow-sm">
         <div className="flex items-center gap-2 min-w-0">
-          <Link href="/debate/spectate" aria-label="返回旁觀列表" className="text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors flex items-center justify-center min-w-[44px] min-h-[44px] -ml-2 flex-shrink-0">
+          <Link href="/debate/spectate" aria-label="返回旁觀列表" className="text-gray-500 hover:text-primary transition-colors flex items-center justify-center min-w-[44px] min-h-[44px] -ml-2 flex-shrink-0">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
           </Link>
           <span className="text-xs font-bold bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-gray-400 px-2.5 py-1 rounded-full hidden sm:inline-block truncate max-w-[140px] md:max-w-[220px]">
@@ -369,7 +415,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           </span>
           <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold flex-shrink-0 ${
             room.status === 'active'
-              ? 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400'
+              ? 'bg-success/10 text-success'
               : 'bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-gray-400'
           }`}>
             <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
@@ -385,21 +431,21 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           )}
         </div>
         <div className="flex items-center gap-1.5 sm:gap-3 text-sm min-w-0 max-w-full flex-1 sm:flex-initial justify-end">
-          <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'pro' ? 'bg-blue-50 dark:bg-blue-900/20 pr-2.5 sm:pr-4' : ''}`}>
-            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
+          <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'pro' ? 'bg-primary/10 pr-2.5 sm:pr-4' : ''}`}>
+            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-primary flex items-center justify-center text-white dark:text-slate-950 text-xs font-black flex-shrink-0">
                {room?.pro_avatar_type === 'google' && room?.pro_avatar_url ? (
                  <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
                ) : room?.pro_avatar_type === 'character' || room?.pro_avatar_type === 'emoji' ? (
-                 <span className="text-white text-xs">{room.pro_avatar_value}</span>
+                 <span className="text-white dark:text-slate-950 text-xs">{room.pro_avatar_value}</span>
                ) : room?.pro_avatar_url && room?.pro_avatar_type === 'default' ? (
                  <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
                ) : (
                  <>{room?.pro_username ? room.pro_username.charAt(0).toUpperCase() : '正'}</>
                )}
             </div>
-            <span className={`font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none ${currentTurn === 'pro' ? 'text-blue-700 dark:text-blue-400' : ''}`}>{room?.pro_username || '正方'}</span>
+            <span className={`font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none ${currentTurn === 'pro' ? 'text-primary' : ''}`}>{room?.pro_username || '正方'}</span>
             {currentTurn === 'pro' && (
-              <svg className="w-4 h-4 text-blue-600 dark:text-blue-400 animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+              <svg className="w-4 h-4 text-primary animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
             )}
           </div>
           <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase tracking-widest hidden sm:inline px-1 shrink-0">VS</span>
@@ -438,7 +484,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
                   <span className="text-xs font-bold text-gray-500 mb-1 px-1">{msg.role === 'pro' ? '正方' : '反方'}</span>
                   <div className={`px-4 py-3 text-sm md:text-base leading-relaxed shadow-sm break-words ${
                     msg.role === 'pro' 
-                      ? 'bg-blue-50 dark:bg-blue-900/20 text-gray-900 dark:text-white rounded-2xl rounded-tl-sm border border-blue-100 dark:border-blue-900/30' 
+                      ? 'bg-primary/10 text-gray-900 dark:text-white rounded-2xl rounded-tl-sm border border-primary/20' 
                       : 'bg-gray-50 dark:bg-zinc-800 text-gray-900 dark:text-white rounded-2xl rounded-tr-sm border border-gray-200 dark:border-zinc-700'
                   }`}>
                     {msg.content}
@@ -448,6 +494,12 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
             </div>
           ))}
         </div>
+        {(room.status === 'completed' || room.status === 'judging') && !room.judge_result && (
+          <div className="mx-3.5 md:mx-6 mb-3 px-4 py-2.5 rounded-xl bg-primary/5 border border-primary/20 flex items-center justify-center gap-2 text-xs md:text-sm font-bold text-primary">
+            <span className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" />
+            等待 AI 裁判評分中...
+          </div>
+        )}
       </div>
 
       {/* Floating Reactions Overlay */}
@@ -467,7 +519,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
       <div className="shrink-0 mt-3 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl p-3 md:p-4 shadow-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="max-w-7xl mx-auto">
           <div className="flex items-center justify-between mb-1.5 flex-wrap gap-2">
-            <span className="text-xs md:text-sm font-bold text-blue-600">正方 {proVotes}票</span>
+            <span className="text-xs md:text-sm font-bold text-primary">正方 {proVotes}票</span>
             <span className="text-xs md:text-sm text-gray-500 font-bold flex items-center gap-1">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
               旁觀投票總數 {totalVotes} 票
@@ -476,7 +528,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           </div>
           
           <div className="w-full h-2.5 md:h-4 bg-gray-100 dark:bg-zinc-800 rounded-full overflow-hidden flex mb-2.5">
-            <div className="h-full bg-blue-600 transition-all duration-500" style={{ width: `${proPercent}%` }}></div>
+            <div className="h-full bg-primary transition-all duration-500" style={{ width: `${proPercent}%` }}></div>
             <div className="h-full bg-gray-500 transition-all duration-500" style={{ width: `${conPercent}%` }}></div>
           </div>
           
@@ -491,8 +543,8 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
                 disabled={isVoted || isVoting || isParticipant}
                 className={`flex-1 text-xs md:text-sm min-h-[44px] py-2 px-3 flex items-center justify-center gap-1.5 rounded-xl font-bold transition-all duration-300 border disabled:opacity-50 ${
                   userVote === 'pro'
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'border-blue-600 text-blue-600 hover:bg-blue-600 hover:text-white disabled:hover:bg-transparent disabled:hover:text-blue-600'
+                    ? 'bg-primary text-white dark:text-slate-950 border-primary'
+                    : 'border-primary text-primary hover:bg-primary hover:text-white dark:hover:text-slate-950 disabled:hover:bg-transparent disabled:hover:text-primary'
                 }`}
               >
                 <svg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5" /></svg>
@@ -516,7 +568,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           )}
           
           {(showVoteFeedback || (userVote && !isParticipant)) && (
-            <div className="text-center text-xs text-blue-600 dark:text-blue-400 mt-2 font-bold animate-in fade-in flex items-center justify-center gap-1">
+            <div className="text-center text-xs text-primary mt-2 font-bold animate-in fade-in flex items-center justify-center gap-1">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
               已投票（支持{userVote === 'pro' ? '正方' : '反方'}）
             </div>
@@ -525,10 +577,10 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           {/* Live Reactions */}
           <div className="flex items-center justify-center gap-1.5 sm:gap-2 mt-2.5 pt-2.5 border-t border-gray-100 dark:border-zinc-800 flex-wrap">
             <span className="text-xs text-gray-500 font-bold hidden sm:inline">即時反應：</span>
-            <button onClick={() => sendReaction('認同')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">認同</button>
-            <button onClick={() => sendReaction('精彩')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">精彩</button>
-            <button onClick={() => sendReaction('命中')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">命中</button>
-            <button onClick={() => sendReaction('火力')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-blue-50 dark:bg-zinc-800 dark:hover:bg-blue-900/30 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">火力</button>
+            <button onClick={() => sendReaction('認同')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-primary/10 dark:bg-zinc-800 dark:hover:bg-primary/20 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">認同</button>
+            <button onClick={() => sendReaction('精彩')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-primary/10 dark:bg-zinc-800 dark:hover:bg-primary/20 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">精彩</button>
+            <button onClick={() => sendReaction('命中')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-primary/10 dark:bg-zinc-800 dark:hover:bg-primary/20 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">命中</button>
+            <button onClick={() => sendReaction('火力')} className="px-2.5 sm:px-4 min-h-[40px] sm:min-h-[44px] py-1.5 text-xs sm:text-sm rounded-full bg-gray-50 hover:bg-primary/10 dark:bg-zinc-800 dark:hover:bg-primary/20 text-gray-900 dark:text-white font-bold transition-all active:scale-95 shadow-sm border border-gray-200 dark:border-zinc-700 whitespace-nowrap">火力</button>
           </div>
         </div>
       </div>
@@ -544,12 +596,12 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
             </button>
             <h3 className="text-2xl font-black text-gray-900 dark:text-white mb-6 flex items-center gap-2 pr-10">
-              <svg className="w-8 h-8 text-indigo-600 dark:text-indigo-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg>
+              <svg className="w-8 h-8 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg>
               裁判結果
             </h3>
             
             <div className="text-center mb-8">
-              <div className="inline-block px-6 py-2 bg-yellow-100 text-yellow-600 rounded-full text-lg font-black mb-2 shadow-sm border border-yellow-200">
+              <div className="inline-block px-6 py-2 bg-primary/10 text-primary rounded-full text-lg font-black mb-2 shadow-sm border border-primary/25">
                   {room.judge_result.winner === 'pro' ? '正方 獲勝' : room.judge_result.winner === 'con' ? '反方 獲勝' : '平手'}
               </div>
               <div className="text-sm font-bold text-gray-500">
@@ -559,7 +611,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
             
             <div className="mb-6">
               <h4 className="text-sm font-bold text-gray-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                <svg className="w-5 h-5 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                <svg className="w-5 h-5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                 AI 評審講評
               </h4>
               <div className="bg-gray-50 dark:bg-zinc-800 rounded-2xl p-4 sm:p-5 text-sm leading-relaxed text-gray-700 dark:text-gray-300 font-medium border border-gray-200 dark:border-zinc-700 whitespace-pre-wrap break-words">
@@ -597,15 +649,6 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
       )}
 
 
-      <style jsx global>{`
-        @keyframes floatUp {
-          0% { transform: translateY(0) scale(1); opacity: 1; }
-          100% { transform: translateY(-200px) scale(1.5); opacity: 0; }
-        }
-        .animate-float-up {
-          animation: floatUp 2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
-        }
-      `}</style>
     </div>
   );
 }

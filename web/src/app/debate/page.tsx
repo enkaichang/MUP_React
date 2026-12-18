@@ -4,12 +4,87 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { 
-  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle, Loader2
+  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle, Loader2, Eye, Trophy, Crown
 } from 'lucide-react';
 import PostingTermsNotice from '@/components/PostingTermsNotice';
-import { getWaitingRooms, createDebateRoom, getRoomByInviteCode, type DebateRoomData } from '@/app/actions/debate';
+import {
+  getWaitingRooms,
+  createDebateRoom,
+  getRoomByInviteCode,
+  getLeaderboard,
+  type DebateRoomData,
+  type LeaderboardEntry,
+} from '@/app/actions/debate';
+import { getAsyncDebateStanceCounts } from '@/app/actions/async_debate';
 import { getArticles } from '@/app/actions/article';
 import { sanitizeUrl } from '@/utils/url';
+
+function PodiumAvatar({
+  entry,
+  rank,
+  compact = false,
+}: {
+  entry: LeaderboardEntry;
+  rank: number;
+  compact?: boolean;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const displayName = entry.display_name || entry.username || 'User';
+  const initial = Array.from(displayName.trim())[0]?.toUpperCase() || 'U';
+  const showGlyph =
+    (entry.avatar_type === 'character' || entry.avatar_type === 'emoji') &&
+    Boolean(entry.avatar_value.trim());
+  const hasImgFailed = failedUrl === entry.avatar_url;
+  const showImage = !showGlyph && Boolean(entry.avatar_url) && !hasImgFailed;
+
+  const sizeClass = compact
+    ? 'w-9 h-9 text-sm'
+    : rank === 1
+      ? 'w-14 h-14 md:w-20 md:h-20 text-lg md:text-2xl'
+      : rank <= 3
+        ? 'w-12 h-12 md:w-14 md:h-14 text-base md:text-lg'
+        : 'w-10 h-10 md:w-12 md:h-12 text-sm md:text-base';
+
+  const ringClass =
+    rank === 1
+      ? 'border-2 border-primary ring-4 ring-primary/20 bg-primary/15 text-primary'
+      : rank === 2
+        ? 'border-2 border-secondary/70 bg-secondary/15 text-primary'
+        : rank === 3
+          ? 'border-2 border-gray-300 dark:border-gray-600 bg-muted text-foreground'
+          : 'border border-gray-200 dark:border-gray-700 bg-muted text-muted-foreground';
+
+  return (
+    <div className="relative inline-flex items-center justify-center shrink-0">
+      {!compact && rank === 1 && (
+        <span
+          aria-hidden="true"
+          className="absolute -top-3.5 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-primary text-white dark:text-slate-950 flex items-center justify-center shadow-md z-10"
+        >
+          <Crown className="w-3.5 h-3.5" />
+        </span>
+      )}
+      <div
+        className={`${sizeClass} ${ringClass} rounded-full overflow-hidden flex items-center justify-center font-black shadow-sm transition-transform duration-300 group-hover:scale-105`}
+      >
+        {showImage ? (
+          <img
+            src={entry.avatar_url}
+            alt={displayName}
+            referrerPolicy="no-referrer"
+            loading="eager"
+            onError={() => setFailedUrl(entry.avatar_url)}
+            className="w-full h-full object-cover"
+          />
+        ) : showGlyph ? (
+          <span>{entry.avatar_value}</span>
+        ) : (
+          <span>{initial}</span>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface AsyncDebateCard {
   id: string;
@@ -33,6 +108,11 @@ export default function DebatePage() {
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [roomsError, setRoomsError] = useState<string | null>(null);
 
+  // Leaderboard state
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -51,9 +131,10 @@ export default function DebatePage() {
   useEffect(() => {
     let cancelled = false;
     async function fetchData() {
-      const [roomsSettled, articlesSettled] = await Promise.allSettled([
+      const [roomsSettled, articlesSettled, leaderboardSettled] = await Promise.allSettled([
         getWaitingRooms(),
         getArticles(),
+        getLeaderboard(),
       ]);
 
       if (cancelled) return;
@@ -71,20 +152,47 @@ export default function DebatePage() {
       }
       setLoadingRooms(false);
 
+      if (leaderboardSettled.status === 'fulfilled') {
+        const { leaderboard: lbData, error: lbError } = leaderboardSettled.value;
+        if (lbError) {
+          setLeaderboardError(lbError);
+        } else {
+          setLeaderboard((lbData || []) as LeaderboardEntry[]);
+          setLeaderboardError(null);
+        }
+      } else {
+        setLeaderboardError('無法載入排行榜資料');
+      }
+      setLoadingLeaderboard(false);
+
       if (articlesSettled.status === 'fulfilled') {
         const articles = articlesSettled.value;
-        const debates = articles
-          .filter(a => a.async_debate)
-          .map(a => ({
+        const asyncArticles = articles.filter(a => a.async_debate);
+        let stanceCounts: Record<string, { pro: number; con: number; total: number }> = {};
+        if (asyncArticles.length > 0) {
+          try {
+            stanceCounts = await getAsyncDebateStanceCounts(asyncArticles.map(a => a.id));
+          } catch (err) {
+            console.error('Failed to fetch async debate stance counts:', err);
+          }
+        }
+        if (cancelled) return;
+
+        const debates = asyncArticles.map(a => {
+          const counts = stanceCounts[a.id] ?? { pro: 0, con: 0, total: 0 };
+          const proPercent = counts.total > 0 ? Math.round((counts.pro / counts.total) * 100) : 50;
+          const conPercent = counts.total > 0 ? 100 - proPercent : 50;
+          return {
             id: a.id,
-            title: a.async_debate!.title,
-            proPercent: 50,
-            conPercent: 50,
-            participants: a.views || 0,
+            title: a.async_debate?.title || a.title,
+            proPercent,
+            conPercent,
+            participants: counts.total,
             timeLeft: '進行中',
             tag: (a.hashtags && a.hashtags.length > 0) ? a.hashtags[0] : '綜合討論',
-            image: (a.imgs && a.imgs.length > 0) ? a.imgs[0] : 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=800&auto=format&fit=crop'
-          }));
+            image: a.async_debate?.bg_image || ((a.imgs && a.imgs.length > 0) ? a.imgs[0] : 'https://images.unsplash.com/photo-1621416894569-0f39ed31d247?q=80&w=800&auto=format&fit=crop')
+          };
+        });
         setAsyncDebatesData(debates);
       } else {
         console.error(articlesSettled.reason);
@@ -185,9 +293,12 @@ export default function DebatePage() {
             </div>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">熱門議題交鋒</h2>
           </div>
-          <button className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all cursor-pointer">
+          <Link
+            href="/forum"
+            className="hidden md:flex items-center gap-2 px-6 py-3 bg-primary/10 border border-primary/20 text-primary rounded-full font-bold hover:bg-primary/20 transition-all"
+          >
             檢視全部議題 &rarr;
-          </button>
+          </Link>
         </div>
 
         {/* Carousel Container */}
@@ -247,7 +358,7 @@ export default function DebatePage() {
                           {debate.timeLeft}
                         </div>
                       </div>
-                      <h3 className="text-2xl font-bold leading-tight mb-4 group-hover:text-blue-200 transition-colors line-clamp-3">
+                      <h3 className="text-2xl font-bold leading-tight mb-4 group-hover:text-secondary transition-colors line-clamp-3">
                         {debate.title}
                       </h3>
                     </div>
@@ -255,16 +366,16 @@ export default function DebatePage() {
                     <div>
                       {/* Progress Bar */}
                       <div className="w-full h-2 bg-white/20 rounded-full overflow-hidden flex mb-3 backdrop-blur-sm">
-                        <div className="h-full bg-blue-500 transition-all duration-1000" style={{ width: `${debate.proPercent}%` }}></div>
-                        <div className="h-full bg-red-500 transition-all duration-1000" style={{ width: `${debate.conPercent}%` }}></div>
+                        <div className="h-full bg-primary transition-all duration-1000" style={{ width: `${debate.proPercent}%` }}></div>
+                        <div className="h-full bg-error transition-all duration-1000" style={{ width: `${debate.conPercent}%` }}></div>
                       </div>
                       <div className="flex justify-between text-[10px] font-bold text-white/80 mb-6 uppercase tracking-wider">
-                        <span className="text-blue-300">支持 {debate.proPercent}%</span>
-                        <span className="text-red-300">反對 {debate.conPercent}%</span>
+                        <span className="text-secondary">支持 {debate.proPercent}%</span>
+                        <span className="text-error">反對 {debate.conPercent}%</span>
                       </div>
 
                       <div className="flex items-center justify-between text-sm text-white/80 border-t border-white/20 pt-4">
-                        <span className="flex items-center gap-2"><Users className="text-white w-4 h-4" /> {debate.participants.toLocaleString()} 人參與</span>
+                        <span className="flex items-center gap-2"><Users className="text-white w-4 h-4" /> {debate.participants.toLocaleString()} 則論述</span>
                         <span className="text-xs font-bold text-white group-hover:translate-x-1 transition-transform bg-white/10 px-4 py-2 rounded-xl backdrop-blur-md">
                           參與論戰 &rarr;
                         </span>
@@ -315,31 +426,192 @@ export default function DebatePage() {
 
       {/* Live Debate Lobby */}
       <div className={showAsyncSection ? 'mt-16 pt-16 border-t border-gray-200 dark:border-gray-800' : ''}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-10">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div>
             <div className="flex items-center gap-3 mb-4">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-error opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-error"></span>
-              </span>
               <span className="text-[10px] text-error font-bold uppercase tracking-[0.3em]">辯論大廳 / LIVE LOBBY</span>
             </div>
             <h2 className="text-3xl md:text-4xl font-bold tracking-tighter font-display">正在進行中的辯論</h2>
           </div>
-          {!loadingRooms && liveRooms.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3">
-              <button 
-                onClick={() => setIsJoinModalOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full text-sm md:text-base font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-all cursor-pointer">
-                <Plus className="w-5 h-5" />
-                輸入邀請碼
-              </button>
-              <button 
-                onClick={() => setIsModalOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 bg-primary/10 border border-primary/20 text-primary rounded-full text-sm md:text-base font-bold hover:bg-primary/20 transition-all cursor-pointer">
-                <PlusCircle className="w-5 h-5" />
-                開設新辯論
-              </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/debate/spectate"
+              className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 min-h-[44px] bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full text-sm md:text-base font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-all"
+            >
+              <Eye className="w-5 h-5" />
+              觀戰大廳
+            </Link>
+            {!loadingRooms && liveRooms.length > 0 && (
+              <>
+                <button 
+                  onClick={() => setIsJoinModalOpen(true)}
+                  className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 min-h-[44px] bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full text-sm md:text-base font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-all cursor-pointer">
+                  <Plus className="w-5 h-5" />
+                  輸入邀請碼
+                </button>
+                <button 
+                  onClick={() => setIsModalOpen(true)}
+                  className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 min-h-[44px] bg-primary/10 border border-primary/20 text-primary rounded-full text-sm md:text-base font-bold hover:bg-primary/20 transition-all cursor-pointer">
+                  <PlusCircle className="w-5 h-5" />
+                  開設新辯論
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Podium ELO Leaderboard */}
+        <div className="mb-10 bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-5 sm:p-6 md:p-8 shadow-sm">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-lg md:text-xl font-bold text-foreground font-display flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-primary" />
+              ELO 排行榜
+            </h3>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">CHAMPIONS PODIUM</span>
+          </div>
+
+          {loadingLeaderboard ? (
+            <div className="py-10 flex items-center justify-center text-muted-foreground text-xs gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-primary" />
+              載入排行榜中...
+            </div>
+          ) : leaderboardError ? (
+            <p className="py-8 text-center text-xs font-bold text-error">{leaderboardError}</p>
+          ) : leaderboard.length === 0 ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">尚無排行資料</p>
+          ) : (
+            <div>
+              {/* Desktop 5-slot Olympic Podium (#4, #2, #1, #3, #5) */}
+              <div className="hidden md:flex items-end justify-center gap-3 lg:gap-4 pt-4 border-b border-gray-200 dark:border-gray-800">
+                {[3, 1, 0, 2, 4]
+                  .filter((idx) => idx < leaderboard.length)
+                  .map((idx) => {
+                    const entry = leaderboard[idx];
+                    const rank = idx + 1;
+                    const displayName = entry.display_name || entry.username;
+                    const pedestalClasses: Record<number, string> = {
+                      1: 'bg-gradient-to-b from-primary/25 to-primary/10 border-primary/40 text-primary',
+                      2: 'bg-gradient-to-b from-secondary/25 to-secondary/10 border-secondary/40 text-primary',
+                      3: 'bg-gradient-to-b from-muted to-muted/50 border-gray-300 dark:border-gray-700 text-foreground',
+                      4: 'bg-muted/60 dark:bg-white/[0.04] border-gray-200 dark:border-gray-800 text-muted-foreground',
+                      5: 'bg-muted/40 dark:bg-white/[0.02] border-gray-200 dark:border-gray-800 text-muted-foreground',
+                    };
+                    const pedestalHeightsPx: Record<number, number> = {
+                      1: 144,
+                      2: 112,
+                      3: 80,
+                      4: 64,
+                      5: 48,
+                    };
+
+                    return (
+                      <Link
+                        key={entry.user_id || `${entry.username}-${rank}`}
+                        href={`/dashboard/${encodeURIComponent(entry.username)}`}
+                        className="group flex-1 max-w-[180px] min-w-0 flex flex-col items-center text-center"
+                      >
+                        <div className="flex flex-col items-center gap-2 mb-3 w-full px-1">
+                          <PodiumAvatar entry={entry} rank={rank} />
+                          <div className="w-full min-w-0">
+                            <p className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                              {displayName}
+                            </p>
+                            <div className="flex items-center justify-center gap-1.5 text-xs mt-0.5">
+                              <span className="font-mono font-bold text-primary">{entry.elo_rating}</span>
+                              <span className="text-muted-foreground">· {entry.debate_wins} 勝</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div
+                          className={`w-full ${pedestalClasses[rank]} rounded-t-2xl border border-b-0 flex flex-col items-center justify-center transition-all duration-300 group-hover:brightness-105`}
+                          style={{ height: `${pedestalHeightsPx[rank]}px` }}
+                        >
+                          <span className={`${rank === 1 ? 'text-2xl' : 'text-lg'} font-black font-mono`}>
+                            #{rank}
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })}
+              </div>
+
+              {/* Mobile Top 3 Podium (#2, #1, #3) + #4/#5 rows */}
+              <div className="md:hidden">
+                <div className="flex items-end justify-center gap-2.5 pt-4 border-b border-gray-200 dark:border-gray-800">
+                  {[1, 0, 2]
+                    .filter((idx) => idx < leaderboard.length)
+                    .map((idx) => {
+                      const entry = leaderboard[idx];
+                      const rank = idx + 1;
+                      const displayName = entry.display_name || entry.username;
+                      const mobileClasses: Record<number, string> = {
+                        1: 'bg-gradient-to-b from-primary/25 to-primary/10 border-primary/40 text-primary',
+                        2: 'bg-gradient-to-b from-secondary/25 to-secondary/10 border-secondary/40 text-primary',
+                        3: 'bg-gradient-to-b from-muted to-muted/50 border-gray-300 dark:border-gray-700 text-foreground',
+                      };
+                      const mobileHeightsPx: Record<number, number> = {
+                        1: 112,
+                        2: 80,
+                        3: 64,
+                      };
+
+                      return (
+                        <Link
+                          key={entry.user_id || `${entry.username}-${rank}`}
+                          href={`/dashboard/${encodeURIComponent(entry.username)}`}
+                          className="group flex-1 min-w-0 max-w-[120px] flex flex-col items-center text-center"
+                        >
+                          <div className="flex flex-col items-center gap-1.5 mb-2.5 w-full px-0.5">
+                            <PodiumAvatar entry={entry} rank={rank} />
+                            <div className="w-full min-w-0">
+                              <p className="text-xs font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                                {displayName}
+                              </p>
+                              <p className="text-[11px] font-mono font-bold text-primary">{entry.elo_rating}</p>
+                              <p className="text-[10px] text-muted-foreground">{entry.debate_wins} 勝</p>
+                            </div>
+                          </div>
+                          <div
+                            className={`w-full ${mobileClasses[rank]} rounded-t-xl border border-b-0 flex items-center justify-center`}
+                            style={{ height: `${mobileHeightsPx[rank]}px` }}
+                          >
+                            <span className="text-sm font-black font-mono">#{rank}</span>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                </div>
+
+                {leaderboard.length > 3 && (
+                  <div className="mt-4 space-y-2">
+                    {leaderboard.slice(3).map((entry, offset) => {
+                      const rank = offset + 4;
+                      const displayName = entry.display_name || entry.username;
+                      return (
+                        <Link
+                          key={entry.user_id || `${entry.username}-${rank}`}
+                          href={`/dashboard/${encodeURIComponent(entry.username)}`}
+                          className="group flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-muted/40 dark:bg-white/[0.03] border border-gray-100 dark:border-gray-800/80 hover:border-primary/40 transition-colors"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-full bg-muted text-muted-foreground text-xs font-black flex items-center justify-center shrink-0 font-mono">
+                              {rank}
+                            </span>
+                            <PodiumAvatar entry={entry} rank={rank} compact />
+                            <span className="text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors">
+                              {displayName}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0 text-xs">
+                            <span className="text-muted-foreground">{entry.debate_wins} 勝</span>
+                            <span className="font-mono font-bold text-primary">{entry.elo_rating}</span>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -351,7 +623,7 @@ export default function DebatePage() {
               <p className="text-sm">載入中...</p>
             </div>
           ) : roomsError ? (
-            <div className="col-span-full min-h-[260px] rounded-[2rem] border border-red-200/60 dark:border-red-900/40 bg-red-50/40 dark:bg-red-950/20 flex flex-col items-center justify-center gap-2 p-8 text-center text-red-500">
+            <div className="col-span-full min-h-[260px] rounded-[2rem] border border-error/30 bg-error/10 flex flex-col items-center justify-center gap-2 p-8 text-center text-error">
               <AlertCircle className="w-6 h-6" />
               <p className="text-sm font-bold">{roomsError}</p>
             </div>
@@ -459,7 +731,7 @@ export default function DebatePage() {
                   <input type="radio" name="stance" value="pro" checked={stance === 'pro'} onChange={() => setStance('pro')} className="hidden" />
                   正方（贊成）
                 </label>
-                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'con' ? 'border-red-500 bg-red-500 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-red-500/50 dark:hover:border-red-500/50'}`}>
+                <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${stance === 'con' ? 'border-error bg-error text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-error/50'}`}>
                   <input type="radio" name="stance" value="con" checked={stance === 'con'} onChange={() => setStance('con')} className="hidden" />
                   反方（反對）
                 </label>
@@ -477,7 +749,7 @@ export default function DebatePage() {
               </div>
 
               {errorMsg && (
-                <div className="flex items-center gap-2 text-red-500 text-sm font-bold bg-red-50 dark:bg-red-900/20 p-3 rounded-lg">
+                <div className="flex items-center gap-2 text-error text-sm font-bold bg-error/10 p-3 rounded-lg">
                   <AlertCircle className="w-4 h-4" />
                   {errorMsg}
                 </div>
@@ -546,7 +818,7 @@ export default function DebatePage() {
               </div>
 
               {joinErrorMsg && (
-                <div className="flex items-center gap-2 text-red-500 text-sm font-bold bg-red-50 dark:bg-red-900/20 p-3 rounded-lg">
+                <div className="flex items-center gap-2 text-error text-sm font-bold bg-error/10 p-3 rounded-lg">
                   <AlertCircle className="w-4 h-4" />
                   {joinErrorMsg}
                 </div>

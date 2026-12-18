@@ -151,7 +151,6 @@ export default function ScoreRadarChart({
 
           {/* Grid Rings */}
           {rings.map((ringVal) => {
-            const rRing = (ringVal / maxScore) * R;
             const ringPoints = metrics
               .map((_, i) => {
                 const { x, y } = getPoint(i, ringVal);

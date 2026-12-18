@@ -24,9 +24,9 @@ export default function PostingTermsNotice({
   if (variant === 'compact') {
     return (
       <div
-        className={`bg-amber-500/5 dark:bg-amber-500/10 border border-amber-500/20 dark:border-amber-500/30 rounded-2xl p-3.5 sm:p-4 text-xs text-muted-foreground ${className}`}
+        className={`bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-3.5 sm:p-4 text-xs text-muted-foreground ${className}`}
       >
-        <div className="flex items-center gap-2 mb-1.5 font-bold text-amber-700 dark:text-amber-400">
+        <div className="flex items-center gap-2 mb-1.5 font-bold text-primary">
           <ShieldAlert className="w-4 h-4 shrink-0" />
           <span>發文規範與聲明</span>
         </div>
@@ -41,10 +41,10 @@ export default function PostingTermsNotice({
   // Default 'card' variant
   return (
     <div
-      className={`bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40 rounded-2xl p-5 text-sm ${className}`}
+      className={`bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-5 text-sm ${className}`}
     >
-      <div className="flex items-center gap-2.5 mb-2.5 font-bold text-amber-800 dark:text-amber-300">
-        <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+      <div className="flex items-center gap-2.5 mb-2.5 font-bold text-primary">
+        <ShieldAlert className="w-5 h-5 text-primary shrink-0" />
         <span className="text-base tracking-wide font-display">發文守則與免責聲明</span>
       </div>
       <ul className="list-disc list-inside space-y-1.5 pl-1 leading-relaxed text-muted-foreground text-xs sm:text-sm">

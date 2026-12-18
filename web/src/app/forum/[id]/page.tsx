@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import { ArticleInteractions } from '@/components/ArticleInteractions';
-import { ChevronLeft, Clock, ChevronRight } from 'lucide-react';
+import { ArticlePoll } from '@/components/ArticlePoll';
+import { ChevronLeft, Clock, ChevronRight, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { getAllUsers } from '@/app/actions/user';
 import { createClient } from '@/utils/supabase/server';
@@ -13,6 +14,15 @@ import { sanitizeUrl } from '@/utils/url';
 import type { AsyncDebate } from '@/types/supabase';
 
 type AsyncDebateWithBg = AsyncDebate & { bg_image?: string };
+
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+function sanitizeImageSrc(src?: string | null): string {
+  if (!src) return '';
+  const trimmed = src.trim();
+  if (SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed;
+  return sanitizeUrl(trimmed, '');
+}
 
 export default async function ArticleDetailPage({
   params,
@@ -30,9 +40,16 @@ export default async function ArticleDetailPage({
   const { data: { user: currentUser } } = await supabase.auth.getUser();
 
   let currentUsername = currentUser?.id;
+  let isOfficialAuthor = false;
   if (currentUser) {
-    const { data: currentProfile } = await supabase.from('users').select('username').eq('user_id', currentUser.id).single();
+    const { data: currentProfile } = await supabase
+      .from('users')
+      .select('username, is_official')
+      .eq('user_id', currentUser.id)
+      .single();
     if (currentProfile?.username) currentUsername = currentProfile.username;
+    const isAuthor = article.author === currentUsername || article.author === currentUser.id;
+    isOfficialAuthor = Boolean(currentProfile?.is_official && isAuthor);
   }
 
   const referencedAuthors = new Set<string>();
@@ -72,12 +89,23 @@ export default async function ArticleDetailPage({
     <div className="w-full max-w-6xl mx-auto px-6 md:px-12 py-16 relative">
       {/* Global Vignette Background */}
 
-      <Link href="/forum" className="group inline-flex items-center gap-3 min-h-[44px] py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-foreground mb-12 transition-colors">
-        <div className="w-11 h-11 flex items-center justify-center rounded-full border border-gray-200 dark:border-gray-800 group-hover:bg-primary group-hover:text-white dark:group-hover:text-slate-950 group-hover:border-transparent transition-all duration-300">
-          <ChevronLeft className="w-4 h-4" />
-        </div>
-        返回論壇
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-12">
+        <Link href="/forum" className="group inline-flex items-center gap-3 min-h-[44px] py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground hover:text-foreground transition-colors">
+          <div className="w-11 h-11 flex items-center justify-center rounded-full border border-gray-200 dark:border-gray-800 group-hover:bg-primary group-hover:text-white dark:group-hover:text-slate-950 group-hover:border-transparent transition-all duration-300">
+            <ChevronLeft className="w-4 h-4" />
+          </div>
+          返回論壇
+        </Link>
+        {isOfficialAuthor && (
+          <Link
+            href={`/forum/edit/${article.id}`}
+            className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-full bg-primary/10 text-primary border border-primary/20 text-xs font-bold hover:bg-primary/20 transition-colors"
+          >
+            <Pencil className="w-4 h-4" />
+            <span>編輯文章</span>
+          </Link>
+        )}
+      </div>
 
       <article className="relative bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2.5rem] p-5 sm:p-8 md:p-12 lg:p-16 shadow-2xl overflow-hidden group">
         {/* Background Gradient / Decoration */}
@@ -160,8 +188,16 @@ export default async function ArticleDetailPage({
             <ArticleNewsQuote quotes={article.news_quote} />
           )}
 
+          {article.poll?.options && article.poll.options.length > 0 && (
+            <ArticlePoll
+              articleId={article.id}
+              initialPoll={article.poll}
+              currentUserId={currentUsername}
+            />
+          )}
+
           {article.async_debate && (() => {
-            const safeBgImage = sanitizeUrl((article.async_debate as AsyncDebateWithBg).bg_image, '');
+            const safeBgImage = sanitizeImageSrc((article.async_debate as AsyncDebateWithBg).bg_image);
             return (
             <Link href={`/debate/async/${article.id}`} id="async-debate" className="block mt-16 group relative bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-3xl p-6 md:p-8 shadow-sm hover:shadow-2xl hover:-translate-y-1 transition-all duration-500 overflow-hidden cursor-pointer">
               {/* Background Image & Gradient */}
@@ -206,7 +242,14 @@ export default async function ArticleDetailPage({
           <div className="pt-10 border-t border-gray-100 dark:border-gray-800">
             <ArticleInteractions 
               articleId={article.id} 
-              initialLikesCount={Array.isArray(article.likes) ? article.likes.length : 0} 
+              initialLikesCount={Array.isArray(article.likes) ? article.likes.length : 0}
+              initialIsLiked={
+                Array.isArray(article.likes) &&
+                Boolean(
+                  (currentUsername && article.likes.includes(currentUsername)) ||
+                  (currentUser?.id && article.likes.includes(currentUser.id))
+                )
+              }
               initialComments={article.comments || []}
               userMap={userMap}
               currentUserId={currentUsername}

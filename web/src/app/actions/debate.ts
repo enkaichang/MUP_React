@@ -2,6 +2,8 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { createAdminClient } from '@/utils/supabase/admin'
+import { createNotification } from '@/app/actions/notification'
+import { sanitizeUrl } from '@/utils/url'
 import crypto from 'crypto'
 import { revalidatePath } from 'next/cache'
 
@@ -159,7 +161,7 @@ export async function joinMatchmakingQueue(stance: 'pro' | 'con') {
   const opponentColumn = stance === 'pro' ? 'con_user_id' : 'pro_user_id';
   
   // Find public waiting rooms missing this role and not created by the caller
-  const { data: rooms } = await supabase
+  const { data: rooms, error: roomsError } = await supabase
     .from('debate_rooms')
     .select('*')
     .eq('status', 'waiting')
@@ -168,6 +170,11 @@ export async function joinMatchmakingQueue(stance: 'pro' | 'con') {
     .neq(opponentColumn, user.id)
     .order('created_at', { ascending: true })
     .limit(10);
+
+  if (roomsError) {
+    console.error('joinMatchmakingQueue query error:', roomsError);
+    return { error: '搜尋配對房間失敗，請稍後再試' };
+  }
 
   if (rooms && rooms.length > 0) {
     const supabaseAdmin = createAdminClient();
@@ -287,6 +294,25 @@ export async function joinRoom(roomId: string, stance: 'pro' | 'con', inviteCode
     if (msgError) {
       console.error('joinRoom message insert error:', msgError);
       return { error: '加入房間但初始化訊息失敗，請重新整理' };
+    }
+
+    const creatorId = room[opponentColumn] as string | null;
+    if (creatorId) {
+      const { data: joinerProfile } = await supabaseAdmin
+        .from('users')
+        .select('username, display_name')
+        .eq('user_id', user.id)
+        .maybeSingle();
+      const actorName = joinerProfile?.display_name || joinerProfile?.username || '對手';
+      await createNotification({
+        userId: creatorId,
+        actorUserId: user.id,
+        type: 'debate_opponent_joined',
+        title: `${actorName} 已加入你的即時辯論`,
+        body: room.custom_topic_title || '雙方已就位，辯論正式開始',
+        link: `/debate/${claimedRoom.id}`,
+        actorUsername: joinerProfile?.username || null,
+      });
     }
     
     revalidatePath('/debate');
@@ -475,7 +501,7 @@ export async function getRoom(roomId: string): Promise<{
     room.spectator_pro_votes = judgment.spectator_pro_votes ?? room.spectator_pro_votes ?? 0;
     room.spectator_con_votes = judgment.spectator_con_votes ?? room.spectator_con_votes ?? 0;
 
-    if ((room.status === 'judged' || room.status === 'completed' || room.status === 'judging') && judgment.winner && !room.judge_result) {
+    if ((room.status === 'judged' || room.status === 'completed' || room.status === 'judging' || room.status === 'finished') && judgment.winner && !room.judge_result) {
       let scoresObj: DebateScores | null = null;
       if (typeof judgment.ai_scores === 'string') {
         try {
@@ -1085,12 +1111,23 @@ export async function getWaitingRooms(): Promise<{ rooms: DebateRoomData[]; erro
   return { rooms: (data || []) as DebateRoomData[] };
 }
 
+export interface LeaderboardEntry {
+  user_id: string;
+  username: string;
+  display_name: string | null;
+  elo_rating: number;
+  debate_wins: number;
+  avatar_type: 'google' | 'character' | 'emoji' | 'default';
+  avatar_value: string;
+  avatar_url: string;
+}
+
 // Get Leaderboard
-export async function getLeaderboard() {
+export async function getLeaderboard(): Promise<{ leaderboard: LeaderboardEntry[]; error?: string }> {
   const supabaseAdmin = createAdminClient();
   const { data, error } = await supabaseAdmin
     .from('users')
-    .select('username, elo_rating, debate_wins')
+    .select('user_id, username, display_name, elo_rating, debate_wins')
     .order('elo_rating', { ascending: false })
     .limit(5);
 
@@ -1098,7 +1135,67 @@ export async function getLeaderboard() {
     console.error('getLeaderboard error:', error);
     return { leaderboard: [], error: '無法取得排行榜資料' };
   }
-  return { leaderboard: data || [] };
+
+  const rows = (data || []) as Array<{
+    user_id: string;
+    username: string;
+    display_name: string | null;
+    elo_rating: number | null;
+    debate_wins: number | null;
+  }>;
+
+  const leaderboard: LeaderboardEntry[] = await Promise.all(
+    rows.map(async (row) => {
+      let avatarType: LeaderboardEntry['avatar_type'] = 'default';
+      let avatarValue = '';
+      let avatarUrl = '';
+
+      if (row.user_id) {
+        try {
+          const { data: authData, error: authErr } = await supabaseAdmin.auth.admin.getUserById(row.user_id);
+          if (!authErr && authData?.user) {
+            const meta = (authData.user.user_metadata || {}) as Record<string, unknown>;
+            const rawType = meta.avatar_type;
+            if (rawType === 'google' || rawType === 'character' || rawType === 'emoji' || rawType === 'default') {
+              avatarType = rawType;
+            }
+            avatarValue = typeof meta.avatar_value === 'string' ? meta.avatar_value : '';
+            const pickTrimmedUrl = (val: unknown): string =>
+              typeof val === 'string' && val.trim() ? val.trim() : '';
+
+            let rawUrl = pickTrimmedUrl(meta.avatar_url) || pickTrimmedUrl(meta.picture);
+            if (!rawUrl && Array.isArray(authData.user.identities)) {
+              for (const identity of authData.user.identities) {
+                const idData = identity?.identity_data as Record<string, unknown> | undefined;
+                if (!idData) continue;
+                rawUrl = pickTrimmedUrl(idData.avatar_url) || pickTrimmedUrl(idData.picture);
+                if (rawUrl) break;
+              }
+            }
+            const sanitized = sanitizeUrl(rawUrl, '');
+            if (sanitized.startsWith('http://') || sanitized.startsWith('https://')) {
+              avatarUrl = sanitized;
+            }
+          }
+        } catch (err) {
+          console.error('getLeaderboard avatar lookup error:', err);
+        }
+      }
+
+      return {
+        user_id: row.user_id,
+        username: row.username,
+        display_name: row.display_name ?? null,
+        elo_rating: row.elo_rating ?? 1000,
+        debate_wins: row.debate_wins ?? 0,
+        avatar_type: avatarType,
+        avatar_value: avatarValue,
+        avatar_url: avatarUrl,
+      };
+    })
+  );
+
+  return { leaderboard };
 }
 
 const JUDGE_SYSTEM_PROMPT = `你是一位專業的辯論評審。你將收到一場三階段辯論的完整內容，包含議題文章、正反雙方論點（依申論→質詢→結論順序排列），以及觀眾投票趨勢（僅供參考）。
@@ -1251,13 +1348,67 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
         .eq('room_id', roomId)
         .maybeSingle();
 
+    const finalizeJudgmentAndElo = async (winnerValue: string): Promise<{ error?: string }> => {
+        const { data: eloData, error: eloError } = await supabaseAdmin.rpc('apply_debate_elo', {
+            p_room_id: roomId,
+            p_winner: winnerValue,
+        });
+        if (eloError) {
+            console.error('apply_debate_elo rpc error:', eloError);
+            return { error: '更新積分與房間狀態失敗，請稍後再試' };
+        }
+        const applied = (eloData as { applied?: boolean } | null)?.applied;
+        if (applied) {
+            const topicTitle = room.custom_topic_title || '即時辯論';
+            const notifyParticipants: Promise<void>[] = [];
+            if (room.pro_user_id) {
+                const proTitle =
+                    winnerValue === 'pro'
+                        ? 'AI 裁判判定你獲勝！'
+                        : winnerValue === 'con'
+                            ? 'AI 裁判結果已出爐（反方勝）'
+                            : 'AI 裁判判定雙方平手';
+                notifyParticipants.push(
+                    createNotification({
+                        userId: room.pro_user_id,
+                        type: 'debate_judged',
+                        title: proTitle,
+                        body: topicTitle,
+                        link: `/debate/${roomId}`,
+                    })
+                );
+            }
+            if (room.con_user_id && room.con_user_id !== room.pro_user_id) {
+                const conTitle =
+                    winnerValue === 'con'
+                        ? 'AI 裁判判定你獲勝！'
+                        : winnerValue === 'pro'
+                            ? 'AI 裁判結果已出爐（正方勝）'
+                            : 'AI 裁判判定雙方平手';
+                notifyParticipants.push(
+                    createNotification({
+                        userId: room.con_user_id,
+                        type: 'debate_judged',
+                        title: conTitle,
+                        body: topicTitle,
+                        link: `/debate/${roomId}`,
+                    })
+                );
+            }
+            if (notifyParticipants.length > 0) {
+                await Promise.all(notifyParticipants);
+            }
+        }
+        revalidatePath(`/debate/${roomId}`);
+        revalidatePath(`/debate/spectate/${roomId}`);
+        return {};
+    };
+
     const existingJudgment = existingJudgmentData as DebateJudgmentRow | null;
     if (existingJudgment && existingJudgment.winner) {
         if (room.status !== 'judged') {
-            await supabaseAdmin.rpc('apply_debate_elo', {
-                p_room_id: roomId,
-                p_winner: existingJudgment.winner,
-            });
+            const finErr = await finalizeJudgmentAndElo(existingJudgment.winner);
+            if (finErr.error) return { error: finErr.error };
         }
         return _formatJudgmentResponse(existingJudgment);
     }
@@ -1271,20 +1422,6 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
         return existingInFlight;
     }
 
-    const finalizeJudgmentAndElo = async (winnerValue: string): Promise<{ error?: string }> => {
-        const { error: eloError } = await supabaseAdmin.rpc('apply_debate_elo', {
-            p_room_id: roomId,
-            p_winner: winnerValue,
-        });
-        if (eloError) {
-            console.error('apply_debate_elo rpc error:', eloError);
-            return { error: '更新積分與房間狀態失敗，請稍後再試' };
-        }
-        revalidatePath(`/debate/${roomId}`);
-        revalidatePath(`/debate/spectate/${roomId}`);
-        return {};
-    };
-
     const waitForInProgressJudgment = async (): Promise<JudgeDebateResponse> => {
         for (let attempt = 0; attempt < 8; attempt++) {
             await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -1297,7 +1434,8 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
             const polledJudgment = polledJudgmentData as DebateJudgmentRow | null;
             if (polledJudgment?.winner) {
                 if (polledRoom?.status !== 'judged') {
-                    await finalizeJudgmentAndElo(polledJudgment.winner);
+                    const finErr = await finalizeJudgmentAndElo(polledJudgment.winner);
+                    if (finErr.error) return { error: finErr.error };
                 }
                 return _formatJudgmentResponse(polledJudgment);
             }
@@ -1320,7 +1458,8 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
         const recheckedJudgment = recheckedData as DebateJudgmentRow | null;
         if (recheckedJudgment && recheckedJudgment.winner) {
             if (room.status !== 'judged') {
-                await finalizeJudgmentAndElo(recheckedJudgment.winner);
+                const finErr = await finalizeJudgmentAndElo(recheckedJudgment.winner);
+                if (finErr.error) return { error: finErr.error };
             }
             return _formatJudgmentResponse(recheckedJudgment);
         }
@@ -1351,7 +1490,8 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
             const latestJudgment = latestJudgmentData as DebateJudgmentRow | null;
             if (latestJudgment?.winner) {
                 if (latestRoom?.status !== 'judged') {
-                    await finalizeJudgmentAndElo(latestJudgment.winner);
+                    const finErr = await finalizeJudgmentAndElo(latestJudgment.winner);
+                    if (finErr.error) return { error: finErr.error };
                 }
                 return _formatJudgmentResponse(latestJudgment);
             }
@@ -1705,9 +1845,124 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
         }
     };
 
-    const promise = runJudgment().finally(() => {
+            const promise = runJudgment().finally(() => {
         inFlightJudgments.delete(roomId);
     });
     inFlightJudgments.set(roomId, promise);
     return promise;
+}
+
+export interface UserDebateMatch {
+  id: string;
+  title: string;
+  userStance: 'pro' | 'con';
+  opponentUsername: string;
+  status: 'waiting' | 'active' | 'completed' | 'judging' | 'judged' | 'finished' | 'cancelled';
+  winner: 'pro' | 'con' | 'tie' | null;
+  result: 'win' | 'loss' | 'draw' | 'active' | 'pending';
+  createdAt: string;
+}
+
+export async function getUserDebateHistory(userId: string): Promise<UserDebateMatch[]> {
+  if (!userId || typeof userId !== 'string' || /[,()]/.test(userId)) {
+    return [];
+  }
+
+  try {
+    const supabase = await createClient();
+    const { data: { user: viewer } } = await supabase.auth.getUser();
+    const isSelf = Boolean(viewer && viewer.id === userId);
+
+    const supabaseAdmin = createAdminClient();
+    let query = supabaseAdmin
+      .from('debate_rooms')
+      .select('id, topic_id, custom_topic_title, pro_user_id, con_user_id, status, winner, visibility, created_at')
+      .or(`pro_user_id.eq.${userId},con_user_id.eq.${userId}`)
+      .in('status', ['active', 'completed', 'judging', 'judged', 'finished']);
+
+    if (!isSelf) {
+      query = query.eq('visibility', 'public');
+    }
+
+    const { data: roomsData, error } = await query
+      .order('created_at', { ascending: false })
+      .limit(15);
+
+    if (error || !roomsData) {
+      if (error) console.error('getUserDebateHistory error:', error);
+      return [];
+    }
+
+    const rows = roomsData as Array<{
+      id: string;
+      topic_id: string | null;
+      custom_topic_title: string | null;
+      pro_user_id: string | null;
+      con_user_id: string | null;
+      status: 'waiting' | 'active' | 'completed' | 'judging' | 'judged' | 'finished' | 'cancelled';
+      winner: 'pro' | 'con' | 'tie' | 'draw' | null;
+      visibility: string | null;
+      created_at: string | null;
+    }>;
+
+    const opponentIds = Array.from(
+      new Set(
+        rows
+          .map((r) => (r.pro_user_id === userId ? r.con_user_id : r.pro_user_id))
+          .filter((uid): uid is string => Boolean(uid))
+      )
+    );
+
+    const usersMap = new Map<string, string>();
+    if (opponentIds.length > 0) {
+      const { data: usersData, error: usersError } = await supabaseAdmin
+        .from('users')
+        .select('user_id, username')
+        .in('user_id', opponentIds);
+
+      if (!usersError && usersData) {
+        for (const u of usersData as Array<{ user_id: string; username: string }>) {
+          usersMap.set(u.user_id, u.username);
+        }
+      }
+    }
+
+    return rows.map((r) => {
+      const userStance: 'pro' | 'con' = r.pro_user_id === userId ? 'pro' : 'con';
+      const opponentId = userStance === 'pro' ? r.con_user_id : r.pro_user_id;
+      const opponentUsername = (opponentId && usersMap.get(opponentId)) || '對手';
+
+      const normalizedWinner: 'pro' | 'con' | 'tie' | null =
+        r.winner === 'draw' || r.winner === 'tie'
+          ? 'tie'
+          : r.winner === 'pro' || r.winner === 'con'
+            ? r.winner
+            : null;
+
+      let result: UserDebateMatch['result'] = 'pending';
+      if (r.status === 'active') {
+        result = 'active';
+      } else if (normalizedWinner === 'tie') {
+        result = 'draw';
+      } else if (normalizedWinner === userStance) {
+        result = 'win';
+      } else if (normalizedWinner === 'pro' || normalizedWinner === 'con') {
+        result = 'loss';
+      }
+
+      return {
+        id: r.id,
+        title: r.custom_topic_title || (r.topic_id ? `議題 #${r.topic_id}` : '即時辯論'),
+        userStance,
+        opponentUsername,
+        status: r.status,
+        winner: normalizedWinner,
+        result,
+        createdAt: r.created_at || new Date().toISOString(),
+      };
+    });
+  } catch (err) {
+    console.error('getUserDebateHistory unexpected error:', err);
+    return [];
+  }
 }

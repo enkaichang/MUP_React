@@ -1,13 +1,16 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { createArticle, editArticle } from '@/app/actions/article';
-import { Bold, Heading2, List, ListOrdered, ImageIcon, Link2 } from 'lucide-react';
+import { Bold, Heading2, List, ListOrdered, ImageIcon, Link2, BarChart3, Plus, Trash2 } from 'lucide-react';
 import DOMPurify from 'isomorphic-dompurify';
 import PostingTermsNotice from '@/components/PostingTermsNotice';
 import { SanitizedContent } from '@/components/SanitizedContent';
-import type { NewsQuote } from '@/types/supabase';
+import type { NewsQuote, Poll } from '@/types/supabase';
 import { sanitizeUrl } from '@/utils/url';
+
+const MAX_CONTENT_LENGTH = 500000;
 
 interface ForumAsyncDebate {
   title?: string;
@@ -19,8 +22,44 @@ interface ForumEditorInitialData {
   title?: string;
   hashtags?: string[];
   content?: string;
+  imgs?: string[];
+  poll?: Poll | null;
   news_quote?: NewsQuote[];
   async_debate?: ForumAsyncDebate | null;
+}
+
+interface PollDraftOption {
+  id: number;
+  text: string;
+}
+
+function compressImageToDataUrl(file: File, onDone: (dataUrl: string) => void) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      let width = img.width;
+      let height = img.height;
+
+      const MAX_WIDTH = 800;
+      if (width > MAX_WIDTH) {
+        height = Math.round((height * MAX_WIDTH) / width);
+        width = MAX_WIDTH;
+      }
+
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        onDone(dataUrl);
+      }
+    };
+    img.src = e.target?.result as string;
+  };
+  reader.readAsDataURL(file);
 }
 
 interface ForumEditorProps {
@@ -30,6 +69,7 @@ interface ForumEditorProps {
 }
 
 export default function ForumEditor({ initialData = null, isEdit = false, articleId }: ForumEditorProps) {
+  const router = useRouter();
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 4;
   
@@ -38,8 +78,26 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
   const [customTag, setCustomTag] = useState('');
   
   const [content, setContent] = useState(initialData?.content || '');
+  const [coverImage, setCoverImage] = useState(
+    Array.isArray(initialData?.imgs) && initialData.imgs.length > 0 ? initialData.imgs[0] : ''
+  );
+
+  const initialPollOptions: PollDraftOption[] =
+    initialData?.poll?.options && initialData.poll.options.length >= 2
+      ? initialData.poll.options.slice(0, 6).map((opt, idx) => ({
+          id: typeof opt.id === 'number' && opt.id > 0 ? opt.id : idx + 1,
+          text: opt.text || '',
+        }))
+      : [
+          { id: 1, text: '' },
+          { id: 2, text: '' },
+        ];
+  const [enablePoll, setEnablePoll] = useState(
+    Boolean(initialData?.poll?.options && initialData.poll.options.length >= 2)
+  );
+  const [pollOptions, setPollOptions] = useState<PollDraftOption[]>(initialPollOptions);
   
-  const [enableNews, setEnableNews] = useState(initialData?.news_quote && initialData.news_quote.length > 0);
+  const [enableNews, setEnableNews] = useState(Boolean(initialData?.news_quote && initialData.news_quote.length > 0));
   const [newsQuotes, setNewsQuotes] = useState<NewsQuote[]>(initialData?.news_quote || []);
   
   const [enableAsyncDebate, setEnableAsyncDebate] = useState(!!initialData?.async_debate);
@@ -50,7 +108,10 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
   const [isSubmitting, setIsSubmitting] = useState(false);
   const editorRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const coverImageInputRef = useRef<HTMLInputElement>(null);
   const debateBgInputRef = useRef<HTMLInputElement>(null);
+
+  const isContentOverLimit = content.length > MAX_CONTENT_LENGTH;
 
   useEffect(() => {
     if (editorRef.current && content && !editorRef.current.innerHTML) {
@@ -112,9 +173,44 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
 
 
 
+  const addPollOption = () => {
+    if (pollOptions.length >= 6) return;
+    const maxId = pollOptions.reduce((m, o) => Math.max(m, o.id), 0);
+    setPollOptions([...pollOptions, { id: maxId + 1, text: '' }]);
+  };
+
+  const updatePollOption = (index: number, value: string) => {
+    setPollOptions(prev => prev.map((opt, idx) => (idx === index ? { ...opt, text: value } : opt)));
+  };
+
+  const removePollOption = (index: number) => {
+    if (pollOptions.length <= 2) return;
+    setPollOptions(prev => prev.filter((_, idx) => idx !== index));
+  };
+
   const handleSubmit = async () => {
-    if (!title || !content.trim()) {
+    if (isSubmitting) return;
+    const hasMeaningfulContent = Boolean(content.replace(/<[^>]*>?/gm, '').trim()) || content.includes('<img');
+    if (!title.trim() || !hasMeaningfulContent) {
       alert("請填寫標題與內容！");
+      return;
+    }
+    if (content.length > MAX_CONTENT_LENGTH) {
+      alert(`文章內容過長（目前 ${content.length.toLocaleString()} 字元，上限 ${MAX_CONTENT_LENGTH.toLocaleString()} 字元），請精簡內容或減少圖片數量。`);
+      return;
+    }
+    if (enableAsyncDebate && !debateTopic.trim()) {
+      alert("請填寫非同步辯論議題名稱！");
+      return;
+    }
+
+    const cleanedPollOptions = enablePoll
+      ? pollOptions
+          .map(o => ({ id: o.id, text: o.text.trim() }))
+          .filter(o => o.text.length > 0)
+      : [];
+    if (enablePoll && (cleanedPollOptions.length < 2 || cleanedPollOptions.length > 6)) {
+      alert("若啟用投票，請填寫 2 到 6 個有效的投票選項！");
       return;
     }
     
@@ -129,15 +225,18 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
         }
       }
 
-      const asyncDebateData = enableAsyncDebate ? { title: debateTopic, background: debateBackground, bg_image: finalDebateBgImage } : null;
+      const asyncDebateData = enableAsyncDebate ? { title: debateTopic.trim(), background: debateBackground.trim(), bg_image: finalDebateBgImage } : null;
+      const pollPayload = enablePoll ? { options: cleanedPollOptions } : null;
+      const imgsPayload = coverImage.trim() ? [coverImage.trim()] : [];
       const res = isEdit && articleId 
-        ? await editArticle(articleId, title, content, tags, asyncDebateData, enableNews ? newsQuotes : [])
-        : await createArticle(title, content, tags, asyncDebateData, enableNews ? newsQuotes : []);
+        ? await editArticle(articleId, title, content, tags, asyncDebateData, enableNews ? newsQuotes : [], pollPayload, imgsPayload)
+        : await createArticle(title, content, tags, asyncDebateData, enableNews ? newsQuotes : [], pollPayload, imgsPayload);
       if (res.error) {
         alert('儲存失敗: ' + res.error);
       } else {
         alert(isEdit ? '文章更新成功！' : '文章發布成功！');
-        window.location.href = '/forum';
+        router.push('/forum');
+        router.refresh();
       }
     } catch {
       alert('儲存失敗');
@@ -154,33 +253,21 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        
-        const MAX_WIDTH = 1200;
-        if (width > MAX_WIDTH) {
-          height = Math.round((height * MAX_WIDTH) / width);
-          width = MAX_WIDTH;
-        }
+    compressImageToDataUrl(file, (dataUrl) => {
+      execCmd('insertImage', dataUrl);
+    });
 
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-          execCmd('insertImage', dataUrl);
-        }
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-    
+    event.target.value = '';
+  };
+
+  const handleCoverImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    compressImageToDataUrl(file, (dataUrl) => {
+      setCoverImage(dataUrl);
+    });
+
     event.target.value = '';
   };
 
@@ -188,33 +275,10 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
     const file = event.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        
-        const MAX_WIDTH = 1200;
-        if (width > MAX_WIDTH) {
-          height = Math.round((height * MAX_WIDTH) / width);
-          width = MAX_WIDTH;
-        }
+    compressImageToDataUrl(file, (dataUrl) => {
+      setDebateBgImage(dataUrl);
+    });
 
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-          setDebateBgImage(dataUrl);
-        }
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-    
     event.target.value = '';
   };
 
@@ -331,6 +395,46 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                   </div>
                 </div>
               </div>
+
+              <div className="bg-white dark:bg-[#111111] p-5 sm:p-8 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] shadow-sm hover:shadow-xl transition-shadow duration-300">
+                <label className="block text-xs font-bold text-muted-foreground uppercase tracking-[0.2em] mb-4">封面圖片 (選填)</label>
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <input
+                      type="text"
+                      value={coverImage}
+                      onChange={(e) => setCoverImage(e.target.value)}
+                      placeholder="貼上圖片網址 https://... 或點擊右側上傳"
+                      className="flex-1 min-w-0 px-5 py-3 border border-gray-300 dark:border-gray-700 rounded-full bg-transparent focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground placeholder-gray-400 dark:placeholder-gray-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => coverImageInputRef.current?.click()}
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-primary/10 text-primary border border-primary/20 text-sm font-bold hover:bg-primary/20 transition-colors inline-flex items-center justify-center gap-2 shrink-0"
+                    >
+                      <ImageIcon className="w-4 h-4" />
+                      上傳封面
+                    </button>
+                    {coverImage && (
+                      <button
+                        type="button"
+                        onClick={() => setCoverImage('')}
+                        className="min-h-[44px] px-4 py-2.5 rounded-full bg-error/10 text-error text-sm font-bold hover:bg-error/20 transition-colors shrink-0"
+                      >
+                        移除
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="file"
+                    ref={coverImageInputRef}
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleCoverImageUpload}
+                  />
+                  <p className="text-xs text-muted-foreground">若留空且文章內含圖片，系統將自動以第一張內文圖片作為封面。</p>
+                </div>
+              </div>
             </div>
           </section>
         )}
@@ -374,6 +478,11 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                 data-placeholder="在這裡開始書寫你的見解..."
               />
             </div>
+            {isContentOverLimit && (
+              <div role="alert" className="mt-4 p-4 rounded-2xl bg-error/10 border border-error/30 text-error text-sm font-semibold">
+                文章內容（含內嵌圖片資料）已超過 {MAX_CONTENT_LENGTH.toLocaleString()} 字元上限（目前 {content.length.toLocaleString()} 字元），請精簡文字或減少圖片後再發布。
+              </div>
+            )}
             <PostingTermsNotice variant="compact" className="mt-6" />
           </section>
         )}
@@ -413,31 +522,31 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                     <div key={idx} className="bg-gray-50 dark:bg-[#161616] p-4 sm:p-6 rounded-2xl border border-gray-200 dark:border-gray-800 relative">
                       <div className="flex items-center justify-between gap-2 mb-4">
                         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">引用 #{idx + 1}</span>
-                        <button onClick={() => removeNewsQuote(idx)} className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-muted-foreground hover:text-red-500 transition-colors bg-white dark:bg-[#0a0a0a] rounded-full border border-gray-200 dark:border-gray-700 shadow-sm shrink-0" aria-label="移除引用">
+                        <button type="button" onClick={() => removeNewsQuote(idx)} className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-muted-foreground hover:text-error transition-colors bg-white dark:bg-[#0a0a0a] rounded-full border border-gray-200 dark:border-gray-700 shadow-sm shrink-0" aria-label="移除引用">
                           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                         </button>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
                         <div>
                           <label className="block text-xs font-bold text-muted-foreground mb-2 tracking-wide">新聞標題</label>
-                          <input type="text" value={quote.title} onChange={e => updateNewsQuote(idx, 'title', e.target.value)} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-full bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="例如：水費喊漲！" />
+                          <input type="text" value={quote.title || ''} onChange={e => updateNewsQuote(idx, 'title', e.target.value)} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-full bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="例如：水費喊漲！" />
                         </div>
                         <div>
                           <label className="block text-xs font-bold text-muted-foreground mb-2 tracking-wide">新聞來源</label>
-                          <input type="text" value={quote.source} onChange={e => updateNewsQuote(idx, 'source', e.target.value)} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-full bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="例如：自由時報" />
+                          <input type="text" value={quote.source || ''} onChange={e => updateNewsQuote(idx, 'source', e.target.value)} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-full bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="例如：自由時報" />
                         </div>
                       </div>
                       <div className="mb-5">
                         <label className="block text-xs font-bold text-muted-foreground mb-2 tracking-wide">新聞連結 URL</label>
-                        <input type="text" value={quote.url} onChange={e => updateNewsQuote(idx, 'url', e.target.value)} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-full bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="https://" />
+                        <input type="text" value={quote.url || ''} onChange={e => updateNewsQuote(idx, 'url', e.target.value)} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-full bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="https://" />
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-muted-foreground mb-2 tracking-wide">引用文字/摘要</label>
-                        <textarea value={quote.snippet} onChange={e => updateNewsQuote(idx, 'snippet', e.target.value)} rows={3} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-xl bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm resize-none text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="輸入摘要內容..."></textarea>
+                        <textarea value={quote.snippet || ''} onChange={e => updateNewsQuote(idx, 'snippet', e.target.value)} rows={3} className="w-full px-4 py-3 border border-gray-300 dark:border-gray-700 rounded-xl bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm resize-none text-foreground placeholder-gray-400 dark:placeholder-gray-600 transition-all" placeholder="輸入摘要內容..."></textarea>
                       </div>
                     </div>
                   ))}
-                  <button onClick={addNewsQuote} className="w-full py-4 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-full text-sm font-bold text-muted-foreground hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-2 hover:bg-primary/5">
+                  <button type="button" onClick={addNewsQuote} className="w-full py-4 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-full text-sm font-bold text-muted-foreground hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-2 hover:bg-primary/5">
                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                     新增一筆引用
                   </button>
@@ -460,6 +569,67 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
             </div>
             
             <div className="space-y-6">
+              {/* Poll Builder */}
+              <div className="bg-white dark:bg-[#111111] p-5 sm:p-8 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] shadow-sm hover:shadow-xl transition-shadow duration-300">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enablePoll}
+                  className="w-full text-left flex items-center justify-between gap-3 mb-6 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
+                  onClick={() => setEnablePoll(!enablePoll)}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <BarChart3 className="w-6 h-6 shrink-0 text-muted-foreground group-hover:text-primary transition-colors" />
+                    <span className="text-sm font-bold text-muted-foreground group-hover:text-foreground uppercase tracking-[0.2em] transition-colors">發起文章投票 (選填)</span>
+                  </div>
+                  <div className={`w-14 h-7 shrink-0 rounded-full transition-colors p-1 flex items-center ${enablePoll ? 'bg-primary' : 'bg-gray-300 dark:bg-gray-700'}`}>
+                    <div className={`w-5 h-5 rounded-full bg-white transition-transform duration-300 ${enablePoll ? 'translate-x-7' : ''}`}></div>
+                  </div>
+                </button>
+
+                {enablePoll && (
+                  <div className="space-y-4 pt-6 border-t border-gray-200 dark:border-gray-800 animate-in fade-in slide-in-from-top-2">
+                    <p className="text-xs text-muted-foreground">設定 2 到 6 個投票選項（編輯現有選項將保留原選項票數）。</p>
+                    <div className="space-y-3">
+                      {pollOptions.map((opt, idx) => (
+                        <div key={opt.id} className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-muted-foreground w-6 shrink-0 text-center">#{idx + 1}</span>
+                          <input
+                            type="text"
+                            value={opt.text}
+                            onChange={(e) => updatePollOption(idx, e.target.value)}
+                            maxLength={120}
+                            placeholder={`選項 ${idx + 1}...`}
+                            aria-label={`投票選項 ${idx + 1}`}
+                            className="flex-1 min-w-0 px-4 py-2.5 min-h-[44px] border border-gray-300 dark:border-gray-700 rounded-full bg-white dark:bg-[#0a0a0a] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-base sm:text-sm text-foreground"
+                          />
+                          {pollOptions.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() => removePollOption(idx)}
+                              aria-label={`移除選項 ${idx + 1}`}
+                              className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full text-muted-foreground hover:text-error hover:bg-error/10 transition-colors shrink-0"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    {pollOptions.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={addPollOption}
+                        className="w-full py-3 min-h-[44px] border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-full text-sm font-bold text-muted-foreground hover:border-primary hover:text-primary transition-all flex items-center justify-center gap-2 hover:bg-primary/5"
+                      >
+                        <Plus className="w-4 h-4" />
+                        新增投票選項 ({pollOptions.length}/6)
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Async Debate Settings */}
               <div className="bg-white dark:bg-[#111111] p-5 sm:p-8 border border-gray-200 dark:border-gray-800 rounded-[2.5rem] shadow-sm hover:shadow-xl transition-shadow duration-300">
                 <button
@@ -495,18 +665,19 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                           <div className="relative w-full h-48 rounded-2xl overflow-hidden group">
                             <img src={debateBgImage} alt="Debate Background" className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-black/40 md:bg-black/50 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                              <button onClick={() => setDebateBgImage('')} className="px-5 py-2.5 min-h-[44px] bg-red-500 text-white rounded-full text-sm font-bold shadow-lg">移除圖片</button>
+                              <button type="button" onClick={() => setDebateBgImage('')} className="px-5 py-2.5 min-h-[44px] bg-error text-white rounded-full text-sm font-bold shadow-lg">移除圖片</button>
                             </div>
                           </div>
                         ) : (
-                          <div 
+                          <button
+                            type="button"
                             onClick={() => debateBgInputRef.current?.click()}
-                            className="w-full h-32 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:border-primary hover:bg-primary/5 transition-colors"
+                            className="w-full h-32 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:border-primary hover:bg-primary/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <ImageIcon className="w-6 h-6 text-muted-foreground mb-2" />
                             <span className="text-sm font-bold text-muted-foreground">點擊上傳背景圖片</span>
                             <span className="text-xs text-muted-foreground/60 mt-1">若未上傳，將自動取用文章內第一張圖片，或留白</span>
-                          </div>
+                          </button>
                         )}
                         <input 
                           type="file" 
@@ -544,8 +715,13 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                   ) : (
                     <p className="text-sm text-muted-foreground italic">尚未填寫文章內容</p>
                   )}
-                  {(enableNews || enableAsyncDebate) && (
+                  {(enableNews || enableAsyncDebate || enablePoll) && (
                     <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground">
+                      {enablePoll && (
+                        <span className="px-3 py-1 rounded-full bg-primary/10 text-primary font-bold">
+                          已設定 {pollOptions.filter(o => o.text.trim()).length} 個投票選項
+                        </span>
+                      )}
                       {enableNews && (
                         <span className="px-3 py-1 rounded-full bg-primary/10 text-primary font-bold">
                           已附加 {newsQuotes.length} 筆引用新聞
@@ -559,8 +735,8 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
                     </div>
                   )}
                 </div>
-                <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800 flex items-center gap-2 text-sm text-muted-foreground bg-yellow-50 dark:bg-yellow-900/20 p-4 rounded-xl border-l-4 border-yellow-400">
-                  <svg className="w-5 h-5 shrink-0 text-yellow-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800 flex items-center gap-2 text-sm text-muted-foreground bg-primary/5 dark:bg-primary/10 p-4 rounded-xl border-l-4 border-primary">
+                  <svg className="w-5 h-5 shrink-0 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                   {isEdit ? '儲存後將更新公開文章內容，請確認修改正確。' : '發布後將無法修改，請確認內容正確。'}
                 </div>
               </div>
@@ -573,6 +749,7 @@ export default function ForumEditor({ initialData = null, isEdit = false, articl
         {/* Navigation Buttons */}
         <div className="flex flex-wrap justify-between items-center gap-3 pt-8 border-t border-gray-200 dark:border-gray-800 mt-12 mb-10">
           <button
+            type="button"
             onClick={handlePrev}
             className={`min-h-[44px] px-6 sm:px-8 py-3 sm:py-4 font-bold text-muted-foreground hover:text-foreground hover:bg-gray-100 dark:hover:bg-[#111111] border border-transparent hover:border-gray-200 dark:hover:border-gray-800 rounded-full transition-all flex items-center gap-2 sm:gap-3 whitespace-nowrap ${currentStep === 1 ? 'invisible' : ''}`}
           >

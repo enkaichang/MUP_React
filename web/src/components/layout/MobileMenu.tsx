@@ -35,20 +35,24 @@ export function MobileMenu({ user }: { user: NavbarUser | null }) {
         document.body.style.overflow = ''
       }
     }
-    document.body.style.overflow = ''
     const timer = setTimeout(() => setShouldRender(false), 300)
     return () => clearTimeout(timer)
   }, [isOpen])
 
   useEffect(() => {
+    if (!isOpen) return
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeMenu()
     }
     document.addEventListener('keydown', handleEsc)
     return () => document.removeEventListener('keydown', handleEsc)
-  }, [])
+  }, [isOpen])
 
   const displayName = user?.displayName || 'User'
+  const initial = displayName.charAt(0).toUpperCase()
+  const avatarType = user?.avatarType || 'default'
+  const avatarValue = user?.avatarValue || ''
+  const avatarUrl = user?.avatarUrl || ''
   const isOfficial = Boolean(user?.isOfficial)
 
   const menuContent = shouldRender ? (
@@ -130,8 +134,16 @@ export function MobileMenu({ user }: { user: NavbarUser | null }) {
                 onClick={closeMenu}
                 className="flex items-center gap-3 px-3 py-2 min-h-[44px] rounded-xl hover:bg-primary/10 transition-colors"
               >
-                <div className="w-9 h-9 flex-shrink-0 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-sm">
-                  {displayName.charAt(0).toUpperCase()}
+                <div className="w-9 h-9 flex-shrink-0 rounded-full overflow-hidden bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-sm">
+                  {avatarType === 'google' && avatarUrl ? (
+                    <Image src={avatarUrl} alt={displayName} width={36} height={36} className="object-cover w-full h-full" />
+                  ) : avatarType === 'character' || avatarType === 'emoji' ? (
+                    <span>{avatarValue || initial}</span>
+                  ) : avatarUrl && avatarType === 'default' ? (
+                    <Image src={avatarUrl} alt={displayName} width={36} height={36} className="object-cover w-full h-full" />
+                  ) : (
+                    <span>{initial}</span>
+                  )}
                 </div>
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="text-sm font-bold text-foreground truncate">{displayName}</span>
@@ -142,7 +154,7 @@ export function MobileMenu({ user }: { user: NavbarUser | null }) {
                 <button
                   type="submit"
                   onClick={closeMenu}
-                  className="flex items-center gap-3 px-3 py-2.5 min-h-[44px] text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl transition-colors w-full text-left font-bold"
+                  className="flex items-center gap-3 px-3 py-2.5 min-h-[44px] text-sm text-error hover:bg-error/10 rounded-xl transition-colors w-full text-left font-bold"
                 >
                   <LogOut className="w-4 h-4 shrink-0" />
                   登出
@@ -150,22 +162,13 @@ export function MobileMenu({ user }: { user: NavbarUser | null }) {
               </form>
             </>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">
-              <Link
-                href="/login"
-                onClick={closeMenu}
-                className="flex items-center justify-center min-h-[44px] px-4 py-2.5 bg-primary text-white dark:text-slate-950 rounded-full font-bold hover:bg-primary/90 transition-colors text-sm"
-              >
-                登入
-              </Link>
-              <Link
-                href="/register"
-                onClick={closeMenu}
-                className="flex items-center justify-center min-h-[44px] px-4 py-2.5 border border-gray-300 dark:border-gray-700 text-foreground rounded-full font-bold hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors text-sm"
-              >
-                註冊
-              </Link>
-            </div>
+            <Link
+              href="/login"
+              onClick={closeMenu}
+              className="flex items-center justify-center w-full min-h-[44px] px-4 py-2.5 bg-primary text-white dark:text-slate-950 rounded-full font-bold hover:bg-primary/90 transition-colors text-sm"
+            >
+              登入
+            </Link>
           )}
         </div>
       </aside>

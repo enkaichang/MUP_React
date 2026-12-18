@@ -93,6 +93,11 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const hasTriggeredJudgeRef = useRef(false);
   const hasAutoOpenedJudgeRef = useRef(false);
   const isMountedRef = useRef(true);
+  const activeRoomIdRef = useRef(id);
+
+  useEffect(() => {
+    activeRoomIdRef.current = id;
+  }, [id]);
 
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [hasQueryCode, setHasQueryCode] = useState(false);
@@ -230,15 +235,28 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
 
     hasTriggeredJudgeRef.current = false;
     hasAutoOpenedJudgeRef.current = false;
+    isJudgingRef.current = false;
+    if (judgeProgressIntervalRef.current) {
+      clearInterval(judgeProgressIntervalRef.current);
+      judgeProgressIntervalRef.current = null;
+    }
+    if (judgeDoneTimeoutRef.current) {
+      clearTimeout(judgeDoneTimeoutRef.current);
+      judgeDoneTimeoutRef.current = null;
+    }
 
     const resyncRoomAndMessages = async () => {
-      const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
-      if (cancelled) return;
-      if (roomRes.room) {
-        applyRoomData(roomRes.room as ExtendedRoomData);
-      }
-      if (msgRes.messages) {
-        setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+      try {
+        const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+        if (cancelled) return;
+        if (roomRes.room) {
+          applyRoomData(roomRes.room as ExtendedRoomData);
+        }
+        if (msgRes.messages) {
+          setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+        }
+      } catch (err) {
+        console.error('resyncRoomAndMessages error:', err);
       }
     };
 
@@ -249,6 +267,12 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       setIsLoadingRoom(true);
       setUserVote(null);
       setJudgeError(null);
+      setIsJudging(false);
+      setJudgeProgress(0);
+      setIsJudgeModalOpen(false);
+      setLoadedDraftKey(null);
+      setMessageInput('');
+      setMessages([]);
       try {
         const [{ data: { user } }, roomRes, msgRes] = await Promise.all([
           supabase.auth.getUser(),
@@ -262,7 +286,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           applyRoomData(roomRes.room as ExtendedRoomData);
         } else {
           setRoom(null);
-          setRoomError(roomRes.error || '找不到該');
+          setRoomError(roomRes.error || '找不到該房間');
         }
 
         if (msgRes.messages) {
@@ -287,11 +311,18 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'debate_rooms', filter: `id=eq.${id}` },
         async (payload) => {
-          const updated = await getRoom(id);
-          if (cancelled) return;
-          if (updated.room) {
-            applyRoomData(updated.room as ExtendedRoomData);
-          } else if (payload.new) {
+          try {
+            const updated = await getRoom(id);
+            if (cancelled) return;
+            if (updated.room) {
+              applyRoomData(updated.room as ExtendedRoomData);
+              return;
+            }
+          } catch (err) {
+            console.error('debate_rooms update sync error:', err);
+            if (cancelled) return;
+          }
+          if (payload.new) {
             // Merge only safe core scalar columns; never clobber enriched usernames/avatars/votes/judge_result
             const raw = payload.new as Partial<ExtendedRoomData>;
             setRoom((prev) =>
@@ -360,10 +391,14 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               );
             }
           }
-          const updated = await getRoom(id);
-          if (cancelled) return;
-          if (updated.room) {
-            applyRoomData(updated.room as ExtendedRoomData);
+          try {
+            const updated = await getRoom(id);
+            if (cancelled) return;
+            if (updated.room) {
+              applyRoomData(updated.room as ExtendedRoomData);
+            }
+          } catch (err) {
+            console.error('debate_judgments sync error:', err);
           }
         }
       )
@@ -457,7 +492,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               applyRoomData(roomRes.room as ExtendedRoomData);
             }
             if (msgRes.messages) {
-              setMessages((prev) => mergeMessages(prev, msgRes.messages));
+              setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
             }
             const stillSameExpiredTurn =
               roomRes.room?.status === 'active' && roomRes.room?.turn_end_at === turnEndAt;
@@ -518,8 +553,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         setMessageInput('');
         localStorage.removeItem(`debate_draft_${id}_${myRole}`);
         const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+        if (!isMountedRef.current || activeRoomIdRef.current !== id) return;
         if (roomRes.room) applyRoomData(roomRes.room as ExtendedRoomData);
-        if (msgRes.messages) setMessages((prev) => mergeMessages(prev, msgRes.messages));
+        if (msgRes.messages) setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
       }
     } catch {
       alert('發送失敗，請稍後再試');
@@ -544,8 +580,9 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         alert(res.error);
       } else {
         const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+        if (!isMountedRef.current || activeRoomIdRef.current !== id) return;
         if (roomRes.room) applyRoomData(roomRes.room as ExtendedRoomData);
-        if (msgRes.messages) setMessages((prev) => mergeMessages(prev, msgRes.messages));
+        if (msgRes.messages) setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
       }
     } catch {
       alert('結束回合失敗，請稍後再試');
@@ -618,6 +655,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   };
 
   const handleJudge = useCallback(async () => {
+    const targetRoomId = id;
     if (isJudgingRef.current) return;
     isJudgingRef.current = true;
     setIsJudging(true);
@@ -634,7 +672,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     }
 
     judgeProgressIntervalRef.current = setInterval(() => {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || activeRoomIdRef.current !== targetRoomId) return;
       setJudgeProgress((prev) => {
         if (prev >= 95) return prev;
         const step = Math.random() * 2 + 1;
@@ -643,8 +681,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     }, 100);
 
     try {
-      const res = await judgeDebate(id);
-      if (!isMountedRef.current) return;
+      const res = await judgeDebate(targetRoomId);
+      if (!isMountedRef.current || activeRoomIdRef.current !== targetRoomId) return;
 
       if (judgeProgressIntervalRef.current) {
         clearInterval(judgeProgressIntervalRef.current);
@@ -659,7 +697,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       } else if ('result' in res && res.result) {
         setJudgeProgress(100);
         judgeDoneTimeoutRef.current = setTimeout(() => {
-          if (!isMountedRef.current) return;
+          if (!isMountedRef.current || activeRoomIdRef.current !== targetRoomId) return;
           isJudgingRef.current = false;
           setIsJudging(false);
           setJudgeError(null);
@@ -671,14 +709,14 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         // E.g. another process already claimed 'judging'; refresh room state cleanly
         isJudgingRef.current = false;
         setIsJudging(false);
-        const roomRes = await getRoom(id);
-        if (!isMountedRef.current) return;
+        const roomRes = await getRoom(targetRoomId);
+        if (!isMountedRef.current || activeRoomIdRef.current !== targetRoomId) return;
         if (roomRes.room) {
           applyRoomData(roomRes.room as ExtendedRoomData);
         }
       }
     } catch {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || activeRoomIdRef.current !== targetRoomId) return;
       if (judgeProgressIntervalRef.current) {
         clearInterval(judgeProgressIntervalRef.current);
         judgeProgressIntervalRef.current = null;
@@ -740,6 +778,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           getRoom(id),
           getMessages(id),
         ]);
+        if (!isMountedRef.current || activeRoomIdRef.current !== id) return;
         setCurrentUserId(user?.id ?? null);
         if (roomRes.room) {
           applyRoomData(roomRes.room as ExtendedRoomData);
@@ -747,7 +786,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           setRoomError(roomRes.error);
         }
         if (msgRes.messages) {
-          setMessages((prev) => mergeMessages(prev, msgRes.messages));
+          setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
         }
       }
     } catch {
@@ -817,7 +856,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
           <h2 className="text-2xl font-bold text-foreground font-display">
             {isPrivateAccessError ? '私人辯論' : '無法載入'}
           </h2>
-          <p className="text-sm text-muted-foreground">{roomError || '找不到該'}</p>
+          <p className="text-sm text-muted-foreground">{roomError || '找不到該房間'}</p>
 
           {isPrivateAccessError && (
             <div className="space-y-4 pt-2 text-left">

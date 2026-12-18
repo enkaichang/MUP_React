@@ -8,6 +8,10 @@
   --muted: #f4f4f5;
   --muted-foreground: #52525b;
   --ring: #3A7CA5;
+  --primary: #3A7CA5;
+  --secondary: #81B2D1;
+  --success: #3A7CA5; /* 採用與品牌主色相同的藍色 */
+  --error: #D15E5E; /* 稍微明亮一點的珊瑚紅，保持優雅但更有精神 */
 }
 
 @theme inline {
@@ -16,10 +20,10 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-ring: var(--ring);
-  --color-primary: #3A7CA5;
-  --color-secondary: #81B2D1;
-  --color-success: #3A7CA5; /* 採用與品牌主色相同的藍色 */
-  --color-error: #D15E5E; /* 稍微明亮一點的珊瑚紅，保持優雅但更有精神 */
+  --color-primary: var(--primary);
+  --color-secondary: var(--secondary);
+  --color-success: var(--success);
+  --color-error: var(--error);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-display: var(--font-geist-sans);
@@ -32,8 +36,10 @@
     --muted: #18181b;
     --muted-foreground: #a1a1aa;
     --ring: #81B2D1;
-    --color-primary: #81B2D1;
-    --color-secondary: #94a3b8;
+    --primary: #81B2D1;
+    --secondary: #94a3b8;
+    --success: #81B2D1;
+    --error: #E07A7A;
   }
 }
 
@@ -51,4 +57,13 @@ body {
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+@keyframes floatUp {
+  0% { transform: translateY(0) scale(1); opacity: 1; }
+  100% { transform: translateY(-200px) scale(1.5); opacity: 0; }
+}
+
+.animate-float-up {
+  animation: floatUp 2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
 }

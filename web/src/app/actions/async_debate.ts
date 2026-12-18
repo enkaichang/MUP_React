@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { createAdminClient } from '@/utils/supabase/admin'
+import { createNotification } from '@/app/actions/notification'
 import { AsyncDebatePost, UserProfile } from '@/types/supabase'
 
 interface AsyncDebatePostRow extends Omit<AsyncDebatePost, 'author_profile' | 'replies'> {
@@ -48,6 +49,51 @@ export async function getAsyncDebatePosts(articleId: string) {
   return posts;
 }
 
+export async function getAsyncDebateStanceCounts(
+  articleIds: string[]
+): Promise<Record<string, { pro: number; con: number; total: number }>> {
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(articleIds) ? articleIds : [])
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  );
+
+  if (uniqueIds.length === 0) return {};
+
+  const countsMap: Record<string, { pro: number; con: number; total: number }> = {};
+  for (const id of uniqueIds) {
+    countsMap[id] = { pro: 0, con: 0, total: 0 };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('async_debate_posts')
+    .select('article_id, stance')
+    .in('article_id', uniqueIds);
+
+  if (error || !data) {
+    if (error) console.error('Error fetching async debate stance counts:', error);
+    return countsMap;
+  }
+
+  for (const row of data as Array<{ article_id: string; stance: string }>) {
+    const entry = countsMap[row.article_id];
+    if (!entry) continue;
+    if (row.stance === 'pro') {
+      entry.pro += 1;
+      entry.total += 1;
+    } else if (row.stance === 'con') {
+      entry.con += 1;
+      entry.total += 1;
+    }
+  }
+
+  return countsMap;
+}
+
 export async function createAsyncDebatePost(
   articleId: string,
   title: string,
@@ -88,10 +134,11 @@ export async function createAsyncDebatePost(
   }
 
   const normalizedParentId = typeof parentPostId === 'string' && parentPostId.trim() ? parentPostId.trim() : null;
+  let parentPostAuthorId: string | null = null;
   if (normalizedParentId) {
     const { data: parentPost, error: parentError } = await supabaseAdmin
       .from('async_debate_posts')
-      .select('id, article_id')
+      .select('id, article_id, user_id')
       .eq('id', normalizedParentId)
       .maybeSingle();
 
@@ -101,6 +148,7 @@ export async function createAsyncDebatePost(
     if (parentPost.article_id !== articleId) {
       return { error: '無法跨議題回覆論述' };
     }
+    parentPostAuthorId = parentPost.user_id;
   }
 
   const newPost = {
@@ -122,6 +170,24 @@ export async function createAsyncDebatePost(
   if (error) {
     console.error('Error creating async debate post:', error);
     return { error: '發布失敗，請稍後再試' };
+  }
+
+  if (normalizedParentId && parentPostAuthorId) {
+    const { data: actorProfile } = await supabaseAdmin
+      .from('users')
+      .select('username, display_name')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    const actorName = actorProfile?.display_name || actorProfile?.username || '有人';
+    await createNotification({
+      userId: parentPostAuthorId,
+      actorUserId: user.id,
+      type: 'async_debate_reply',
+      title: `${actorName} 回覆了你的非同步辯論觀點`,
+      body: trimmedTitle,
+      link: `/debate/async/${articleId}`,
+      actorUsername: actorProfile?.username || null,
+    });
   }
 
   return { success: true, post: data };
@@ -150,6 +216,34 @@ export async function likeAsyncDebatePost(postId: string) {
     return { error: result.error };
   }
 
+  if (result.liked) {
+    const [{ data: targetPost }, { data: actorProfile }] = await Promise.all([
+      supabaseAdmin
+        .from('async_debate_posts')
+        .select('user_id, article_id, title')
+        .eq('id', postId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('users')
+        .select('username, display_name')
+        .eq('user_id', user.id)
+        .maybeSingle(),
+    ]);
+
+    if (targetPost?.user_id) {
+      const actorName = actorProfile?.display_name || actorProfile?.username || '有人';
+      await createNotification({
+        userId: targetPost.user_id,
+        actorUserId: user.id,
+        type: 'async_debate_like',
+        title: `${actorName} 讚了你的非同步辯論觀點`,
+        body: targetPost.title || null,
+        link: `/debate/async/${targetPost.article_id}`,
+        actorUsername: actorProfile?.username || null,
+      });
+    }
+  }
+
   return {
     success: true,
     liked: Boolean(result.liked),
@@ -162,6 +256,7 @@ export async function deleteAsyncDebatePost(postId: string) {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) return { error: 'Not authenticated' };
+  if (!postId || typeof postId !== 'string') return { error: 'Invalid post ID' };
 
   const { data: post, error: fetchError } = await supabase
     .from('async_debate_posts')

@@ -20,6 +20,10 @@ export function NotificationDropdown({ isAuthenticated, userId }: NotificationDr
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [markingIds, setMarkingIds] = useState<Set<string>>(() => new Set());
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const markingIdsRef = useRef<Set<string>>(new Set());
+  const isMarkingAllRef = useRef(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -45,68 +49,136 @@ export function NotificationDropdown({ isAuthenticated, userId }: NotificationDr
     const authed = isAuthenticated ?? Boolean(userId);
     if (!authed) return;
 
+    let cancelled = false;
     const supabase = createClient();
     let channel: ReturnType<typeof supabase.channel> | undefined;
+    let resyncTimer: ReturnType<typeof setTimeout> | undefined;
 
     const fetchData = async () => {
-      const [notifs, count] = await Promise.all([
-        getNotifications(10),
-        getUnreadCount()
-      ]);
-      setNotifications(notifs);
-      setUnreadCount(count);
+      try {
+        const [notifs, count] = await Promise.all([
+          getNotifications(10),
+          getUnreadCount()
+        ]);
+        if (cancelled) return;
+        setNotifications(notifs);
+        setUnreadCount(count);
+      } catch (err) {
+        console.error('Error loading notifications:', err);
+      }
+    };
+
+    const scheduleResync = () => {
+      if (resyncTimer) clearTimeout(resyncTimer);
+      resyncTimer = setTimeout(() => {
+        if (!cancelled) void fetchData();
+      }, 150);
+    };
+
+    const handleNotificationsUpdated = () => {
+      void fetchData();
     };
 
     const setupRealtime = async () => {
-      let activeUserId = userId;
-      if (!activeUserId) {
-        const { data: { user } } = await supabase.auth.getUser();
-        activeUserId = user?.id;
-      }
-      if (!activeUserId) return;
+      try {
+        let activeUserId = userId;
+        if (!activeUserId) {
+          const { data: { user } } = await supabase.auth.getUser();
+          activeUserId = user?.id;
+        }
+        if (cancelled || !activeUserId) return;
 
-      channel = supabase.channel(`notifications_${activeUserId}`)
-        .on('postgres_changes', { 
-            event: 'INSERT', 
-            schema: 'public', 
-            table: 'notifications', 
-            filter: `user_id=eq.${activeUserId}` 
-        }, (payload) => {
-            const incoming = payload.new as Notification;
-            setNotifications(prev => {
-              if (prev.find(n => n.id === incoming.id)) return prev;
-              return [incoming, ...prev].slice(0, 10);
-            });
-            setUnreadCount(prev => prev + 1);
-        })
-        .subscribe();
+        const nextChannel = supabase.channel(`notifications_${activeUserId}`)
+          .on('postgres_changes', { 
+              event: 'INSERT', 
+              schema: 'public', 
+              table: 'notifications', 
+              filter: `user_id=eq.${activeUserId}` 
+          }, (payload) => {
+              const incoming = payload.new as Notification;
+              setNotifications(prev => {
+                if (prev.find(n => n.id === incoming.id)) return prev;
+                return [incoming, ...prev].slice(0, 10);
+              });
+              setUnreadCount(prev => prev + 1);
+          })
+          .on('postgres_changes', {
+              event: 'UPDATE',
+              schema: 'public',
+              table: 'notifications',
+              filter: `user_id=eq.${activeUserId}`
+          }, (payload) => {
+              const updated = payload.new as Notification;
+              setNotifications(prev =>
+                prev.map(n => n.id === updated.id ? updated : n)
+              );
+              scheduleResync();
+          })
+          .subscribe();
+
+        if (cancelled) {
+          void supabase.removeChannel(nextChannel);
+          return;
+        }
+        channel = nextChannel;
+      } catch (err) {
+        console.error('Error setting up notification realtime:', err);
+      }
     };
     
+    window.addEventListener('mup:notifications-updated', handleNotificationsUpdated);
     void fetchData();
     void setupRealtime();
 
     return () => {
+      cancelled = true;
+      window.removeEventListener('mup:notifications-updated', handleNotificationsUpdated);
+      if (resyncTimer) clearTimeout(resyncTimer);
       if (channel) void supabase.removeChannel(channel);
     };
   }, [isAuthenticated, userId]);
 
-  const handleMarkAsRead = async (id: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const success = await markAsRead(id);
-    if (success) {
-      setNotifications(prev => 
-        prev.map(n => n.id === id ? { ...n, read: true } : n)
-      );
-      setUnreadCount(prev => Math.max(0, prev - 1));
+  const handleMarkAsRead = async (id: string, e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const target = notifications.find(n => n.id === id);
+    if (!target || target.read || markingIdsRef.current.has(id)) return;
+
+    markingIdsRef.current.add(id);
+    setMarkingIds(prev => new Set(prev).add(id));
+    try {
+      const success = await markAsRead(id);
+      if (success) {
+        setNotifications(prev => 
+          prev.map(n => n.id === id ? { ...n, read: true } : n)
+        );
+        setUnreadCount(prev => Math.max(0, prev - 1));
+      }
+    } finally {
+      markingIdsRef.current.delete(id);
+      setMarkingIds(prev => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
   const handleMarkAllAsRead = async () => {
-    const success = await markAllAsRead();
-    if (success) {
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-      setUnreadCount(0);
+    if (isMarkingAllRef.current) return;
+    isMarkingAllRef.current = true;
+    setIsMarkingAll(true);
+    try {
+      const success = await markAllAsRead();
+      if (success) {
+        setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+        setUnreadCount(0);
+      }
+    } finally {
+      isMarkingAllRef.current = false;
+      setIsMarkingAll(false);
     }
   };
 
@@ -121,7 +193,7 @@ export function NotificationDropdown({ isAuthenticated, userId }: NotificationDr
       >
         <Bell className="w-6 h-6" />
         {unreadCount > 0 && (
-          <span className="absolute top-1 right-1 inline-flex items-center justify-center px-2 py-1 text-xs font-bold leading-none text-white transform translate-x-1/4 -translate-y-1/4 bg-red-600 rounded-full">
+          <span className="absolute top-1 right-1 inline-flex items-center justify-center px-2 py-1 text-xs font-bold leading-none text-white transform translate-x-1/4 -translate-y-1/4 bg-error rounded-full">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -140,10 +212,12 @@ export function NotificationDropdown({ isAuthenticated, userId }: NotificationDr
               <h3 className="font-semibold text-gray-800 dark:text-gray-200">通知</h3>
               {unreadCount > 0 && (
                 <button 
+                  type="button"
                   onClick={handleMarkAllAsRead}
-                  className="min-h-[44px] px-2 inline-flex items-center text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300"
+                  disabled={isMarkingAll}
+                  className="min-h-[44px] px-2 inline-flex items-center text-xs text-primary hover:text-primary/80 disabled:opacity-50"
                 >
-                  全部標為已讀
+                  {isMarkingAll ? '處理中...' : '全部標為已讀'}
                 </button>
               )}
             </div>
@@ -156,6 +230,10 @@ export function NotificationDropdown({ isAuthenticated, userId }: NotificationDr
                 <ul className="divide-y divide-gray-100 dark:divide-gray-800">
                   {notifications.map((notif) => {
                     const safeLink = sanitizeUrl(notif.link, '');
+                    const createdAt = notif.created_at ? new Date(notif.created_at) : null;
+                    const formattedTime = createdAt && !Number.isNaN(createdAt.getTime())
+                      ? formatDistanceToNow(createdAt, { addSuffix: true, locale: zhTW })
+                      : '';
                     const content = (
                       <>
                         <p className={`text-sm break-words ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-800 dark:text-gray-300'}`}>
@@ -166,20 +244,29 @@ export function NotificationDropdown({ isAuthenticated, userId }: NotificationDr
                             {notif.body}
                           </p>
                         )}
-                        <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-2">
-                          {formatDistanceToNow(new Date(notif.created_at), { addSuffix: true, locale: zhTW })}
-                        </p>
+                        {formattedTime && (
+                          <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-2">
+                            {formattedTime}
+                          </p>
+                        )}
                       </>
                     );
 
                     return (
                     <li 
                       key={notif.id} 
-                      className={`p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${!notif.read ? 'bg-blue-50/50 dark:bg-blue-900/20' : ''}`}
+                      className={`p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors ${!notif.read ? 'bg-primary/5 dark:bg-primary/10' : ''}`}
                     >
                       <div className="flex justify-between items-start gap-2">
                         {safeLink ? (
-                          <Link href={safeLink} onClick={() => setIsOpen(false)} className="block flex-1 min-w-0">
+                          <Link
+                            href={safeLink}
+                            onClick={() => {
+                              if (!notif.read) void handleMarkAsRead(notif.id);
+                              setIsOpen(false);
+                            }}
+                            className="block flex-1 min-w-0"
+                          >
                             {content}
                           </Link>
                         ) : (
@@ -189,8 +276,10 @@ export function NotificationDropdown({ isAuthenticated, userId }: NotificationDr
                         )}
                         {!notif.read && (
                           <button
+                            type="button"
                             onClick={(e) => handleMarkAsRead(notif.id, e)}
-                            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded-full transition-colors"
+                            disabled={markingIds.has(notif.id)}
+                            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0 text-primary hover:bg-primary/10 rounded-full transition-colors disabled:opacity-50"
                             title="標為已讀"
                             aria-label="標為已讀"
                           >

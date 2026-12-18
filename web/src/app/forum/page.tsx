@@ -1,13 +1,23 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
-import { Lock, MessageSquare, Heart, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Lock, MessageSquare, Heart, ChevronLeft, ChevronRight, PenSquare } from 'lucide-react';
 import { getArticles } from '@/app/actions/article';
 import ForumSearchInput from '@/components/ForumSearchInput';
 import { sanitizeUrl } from '@/utils/url';
+import { createClient } from '@/utils/supabase/server';
 import type { ArticleWithScore } from '@/types/supabase';
 
 export const dynamic = 'force-dynamic';
 
 const PAGE_SIZE = 6;
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+function sanitizeCoverImage(src?: string | null): string {
+  if (!src) return '';
+  const trimmed = src.trim();
+  if (SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed;
+  return sanitizeUrl(trimmed, '');
+}
 
 export default async function ForumHomePage({
   searchParams,
@@ -17,6 +27,19 @@ export default async function ForumHomePage({
   const { board, q, page } = await searchParams;
   const parsedPage = parseInt(page || '1', 10);
   const currentPage = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  let isOfficial = false;
+  if (user) {
+    const { data: profile } = await supabase
+      .from('users')
+      .select('is_official')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    isOfficial = Boolean(profile?.is_official);
+  }
+
   const allArticles = await getArticles(board, q);
   const totalPages = Math.max(1, Math.ceil(allArticles.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -60,10 +83,20 @@ export default async function ForumHomePage({
             <span className="text-primary">數學無法黨</span>的文章
           </h1>
         </div>
-        <div className="flex items-center gap-2 text-muted-foreground italic text-[10px] md:text-xs font-medium uppercase tracking-widest bg-white dark:bg-[#111111] px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-xl">
-          <Lock className="w-4 h-4" />
-          <span>僅限官方發布議題</span>
-        </div>
+        {isOfficial ? (
+          <Link
+            href="/forum/edit"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-full bg-primary text-white dark:text-slate-950 text-xs font-bold uppercase tracking-widest shadow-md shadow-primary/20 hover:bg-primary/90 transition-colors shrink-0"
+          >
+            <PenSquare className="w-4 h-4" />
+            <span>發布新文章</span>
+          </Link>
+        ) : (
+          <div className="flex items-center gap-2 text-muted-foreground italic text-[10px] md:text-xs font-medium uppercase tracking-widest bg-white dark:bg-[#111111] px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-xl">
+            <Lock className="w-4 h-4" />
+            <span>僅限官方發布議題</span>
+          </div>
+        )}
       </header>
 
       {/* Categories & Filter */}
@@ -73,14 +106,16 @@ export default async function ForumHomePage({
           <Link href="/forum?board=社會議題" className={`inline-flex items-center min-h-[44px] py-3 border-b-2 whitespace-nowrap ${board === '社會議題' ? 'border-primary text-foreground font-bold' : 'border-transparent text-muted-foreground hover:text-foreground transition-colors'}`}>社會議題</Link>
           <Link href="/forum?board=財經" className={`inline-flex items-center min-h-[44px] py-3 border-b-2 whitespace-nowrap ${board === '財經' ? 'border-primary text-foreground font-bold' : 'border-transparent text-muted-foreground hover:text-foreground transition-colors'}`}>財經</Link>
         </div>
-        <ForumSearchInput />
+        <Suspense fallback={<div className="w-full md:w-72 h-[44px] rounded-full bg-gray-100 dark:bg-gray-800 animate-pulse" />}>
+          <ForumSearchInput />
+        </Suspense>
       </div>
 
       {/* Discussion List */}
       <div className="space-y-6">
         {articles.length > 0 ? (
           articles.map((article: ArticleWithScore) => {
-            const coverImg = article.imgs && article.imgs.length > 0 ? sanitizeUrl(article.imgs[0], '') : '';
+            const coverImg = article.imgs && article.imgs.length > 0 ? sanitizeCoverImage(article.imgs[0]) : '';
             return (
             <Link key={article.id} href={`/forum/${article.id}`} className="block">
               <article className={`group relative bg-white dark:bg-[#111111] border ${article.pinned ? 'border-2 border-primary/30' : 'border-gray-200 dark:border-gray-800'} rounded-[2rem] md:rounded-[2.5rem] p-6 md:p-10 hover:shadow-2xl hover:-translate-y-1 transition-all duration-500 cursor-pointer overflow-hidden`}>
@@ -109,7 +144,10 @@ export default async function ForumHomePage({
                         {article.hashtags && article.hashtags.length > 0 ? article.hashtags[0] : (board || '綜合討論')}
                       </span>
                       <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">
-                        發布於 {new Date(article.date).toLocaleDateString()}
+                        {(() => {
+                          const d = new Date(article.date);
+                          return !isNaN(d.getTime()) ? `發布於 ${d.toLocaleDateString('zh-TW')}` : '發布時間未知';
+                        })()}
                       </span>
                     </div>
                     <h3 className="text-xl md:text-3xl font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors mb-4 font-display line-clamp-2 break-words">
@@ -194,7 +232,7 @@ export default async function ForumHomePage({
               <ChevronRight className="w-5 h-5" />
             </Link>
           ) : (
-            <span className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2.5 rounded-full border border-gray-200 dark:border-gray-800 opacity-30 cursor-not-allowed">
+            <span aria-disabled="true" className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center p-2.5 rounded-full border border-gray-200 dark:border-gray-800 opacity-30 cursor-not-allowed">
               <ChevronRight className="w-5 h-5" />
             </span>
           )}

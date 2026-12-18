@@ -30,23 +30,31 @@ export async function updateSession(request: NextRequest) {
   // refreshing the auth token
   const { data: { user } } = await supabase.auth.getUser()
   
+  const redirectWithCookies = (url: URL) => {
+    const redirectResponse = NextResponse.redirect(url)
+    supabaseResponse.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie)
+    })
+    return redirectResponse
+  }
+
   const path = request.nextUrl.pathname
-  const isAuthPage =
-    path === '/login' ||
-    path === '/register' ||
-    path === '/student-login' ||
-    path === '/forgot-password'
+  const isAuthPage = path === '/login'
   
   if (user && isAuthPage) {
-    return NextResponse.redirect(new URL('/', request.url))
+    return redirectWithCookies(new URL('/', request.url))
   }
   
   // Define protected routes here
   const protectedRoutes = ['/admin', '/forum/edit']
-  const isProtectedRoute = protectedRoutes.some(route => path.startsWith(route))
+  const isProtectedRoute =
+    path === '/dashboard' || protectedRoutes.some(route => path.startsWith(route))
   
   if (!user && isProtectedRoute) {
-    return NextResponse.redirect(new URL('/login', request.url))
+    const nextPath = `${path}${request.nextUrl.search}`
+    const loginUrl = new URL('/login', request.url)
+    loginUrl.searchParams.set('next', nextPath)
+    return redirectWithCookies(loginUrl)
   }
 
   return supabaseResponse
