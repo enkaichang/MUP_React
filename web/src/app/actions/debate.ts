@@ -1921,10 +1921,10 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
                 return { error: '伺服器未設定 AI 評分金鑰' };
             }
 
-            const candidateModels = [
-                "gemini-4-hydrogen",
-                "gemini-3.8-flash",
-                "gemini-3.5-flash-lite"
+            const candidateModels: Array<{ model: string; timeoutMs: number }> = [
+                { model: "gemini-4-hydrogen", timeoutMs: 20000 },
+                { model: "gemini-4-helium", timeoutMs: 20000 },
+                { model: "gemini-3.5-flash-lite", timeoutMs: 15000 }
             ];
 
             const scoreCardSchema = {
@@ -1959,7 +1959,7 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
             let content: string | null = null;
             let usedModel = '';
 
-            for (const model of candidateModels) {
+            for (const { model, timeoutMs } of candidateModels) {
                 try {
                     console.log(`[Judge AI] Requesting evaluation from model: ${model}...`);
                     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -1980,12 +1980,15 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
                             ],
                             generationConfig: {
                                 temperature: 0.3,
-                                maxOutputTokens: 4096,
+                                maxOutputTokens: 8192,
                                 responseMimeType: "application/json",
-                                responseSchema: judgeResponseSchema
+                                responseSchema: judgeResponseSchema,
+                                thinkingConfig: {
+                                    thinkingLevel: "LOW"
+                                }
                             }
                         }),
-                        signal: AbortSignal.timeout(30000)
+                        signal: AbortSignal.timeout(timeoutMs)
                     });
 
                     if (!response.ok) {

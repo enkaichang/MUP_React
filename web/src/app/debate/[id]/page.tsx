@@ -32,6 +32,7 @@ function getAudioContextConstructor(): typeof AudioContext | undefined {
 function formatModelName(modelStr?: string) {
   if (!modelStr) return 'AI 裁判';
   if (modelStr.includes('gemini-4-hydrogen')) return 'Gemini 4 Hydrogen';
+  if (modelStr.includes('gemini-4-helium')) return 'Gemini 4 Helium';
   if (modelStr.includes('gemini-3.8-flash')) return 'Gemini 3.8 Flash';
   if (modelStr.includes('gemini-3.5-flash-lite')) return 'Gemini 3.5 Flash-Lite';
   if (modelStr.includes('gpt-oss')) return 'GPT-OSS 120B';

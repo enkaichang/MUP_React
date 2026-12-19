@@ -3,6 +3,29 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/utils/supabase/server'
 import { createAdminClient } from '@/utils/supabase/admin'
 
+async function withUniqueUsernameRetry<T extends { code?: string }>(
+  baseName: string,
+  userId: string,
+  persist: (candidateUsername: string) => Promise<T | null>
+): Promise<T | null> {
+  let candidateUsername = baseName
+  let lastError: T | null = null
+
+  for (let attempt = 0; attempt <= 5; attempt++) {
+    lastError = await persist(candidateUsername)
+    if (!lastError || lastError.code !== '23505') {
+      return lastError
+    }
+    candidateUsername = `${baseName}_${randomBytes(2).toString('hex')}`
+  }
+
+  if (lastError?.code === '23505') {
+    lastError = await persist(`user_${userId.slice(0, 8)}`)
+  }
+
+  return lastError
+}
+
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
@@ -16,9 +39,21 @@ export async function GET(request: Request) {
       const { data: { user } } = await supabase.auth.getUser()
 
       if (user) {
-        const meta = user.user_metadata || {}
+        const meta = (user.user_metadata || {}) as Record<string, unknown>
+        const identityDatas = (user.identities ?? []).map(
+          (identity) => (identity?.identity_data ?? {}) as Record<string, unknown>
+        )
+        const googleName = [
+          meta.full_name,
+          meta.name,
+          meta.user_name,
+          ...identityDatas.flatMap((data) => [data.full_name, data.name, data.user_name]),
+        ]
+          .find((val): val is string => typeof val === 'string' && val.trim().length > 0)
+          ?.trim()
+
         const email = user.email
-        const displayName = meta.full_name || meta.name || meta.user_name || email?.split('@')[0] || '使用者'
+        const displayName = googleName || email?.split('@')[0]?.trim() || '使用者'
 
         const supabaseAdmin = createAdminClient()
 
@@ -30,10 +65,32 @@ export async function GET(request: Request) {
           .maybeSingle()
 
         if (existingUser) {
-          // 若已存在，僅更新缺少之 email 等欄位，保留原本的 username 與 display_name
-          const updates: { email?: string } = {}
+          // 若資料庫 trigger 先以 email 建立預設紀錄，仍需補齊真實名稱，同時保留已自訂的名稱
+          const normalizedEmail = (email || existingUser.email || '').trim().toLowerCase()
+          const isEmailPlaceholder = (value: string | null | undefined) => {
+            const trimmed = typeof value === 'string' ? value.trim() : ''
+            if (!trimmed) return true
+            return Boolean(normalizedEmail && trimmed.toLowerCase() === normalizedEmail)
+          }
+
+          const updates: { email?: string; display_name?: string; username?: string } = {}
           if (!existingUser.email && email) updates.email = email
-          if (Object.keys(updates).length > 0) {
+          if (isEmailPlaceholder(existingUser.display_name)) updates.display_name = displayName
+
+          const needsUsername = isEmailPlaceholder(existingUser.username)
+
+          if (needsUsername) {
+            const updateError = await withUniqueUsernameRetry(displayName, user.id, async (candidateUsername) => {
+              const { error } = await supabaseAdmin
+                .from('users')
+                .update({ ...updates, username: candidateUsername })
+                .eq('user_id', user.id)
+              return error
+            })
+            if (updateError) {
+              console.error('Error updating user record in auth callback:', updateError)
+            }
+          } else if (Object.keys(updates).length > 0) {
             const { error: updateError } = await supabaseAdmin
               .from('users')
               .update(updates)
@@ -44,10 +101,7 @@ export async function GET(request: Request) {
           }
         } else {
           // 若為全新帳號，才建立新紀錄；若 username 重複 (23505)，自動加上隨機後綴重試
-          let candidateUsername = displayName
-          let insertError = null
-
-          for (let attempt = 0; attempt <= 5; attempt++) {
+          const insertError = await withUniqueUsernameRetry(displayName, user.id, async (candidateUsername) => {
             const { error } = await supabaseAdmin.from('users').insert({
               user_id: user.id,
               email: email,
@@ -55,23 +109,8 @@ export async function GET(request: Request) {
               display_name: displayName,
               role: 'user',
             })
-            insertError = error
-            if (!insertError || insertError.code !== '23505') {
-              break
-            }
-            candidateUsername = `${displayName}_${randomBytes(2).toString('hex')}`
-          }
-
-          if (insertError?.code === '23505') {
-            const { error: fallbackError } = await supabaseAdmin.from('users').insert({
-              user_id: user.id,
-              email: email,
-              username: `user_${user.id.slice(0, 8)}`,
-              display_name: displayName,
-              role: 'user',
-            })
-            insertError = fallbackError
-          }
+            return error
+          })
 
           if (insertError) {
             console.error('Error inserting user record in auth callback:', insertError)
