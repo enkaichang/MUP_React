@@ -750,7 +750,6 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     if (
       canTriggerJudge &&
       isCompletedStatus &&
-      !room?.judge_result &&
       !isJudgingRef.current &&
       !hasTriggeredJudgeRef.current &&
       !judgeError
@@ -760,7 +759,11 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         handleJudge();
       }, 0);
       return () => clearTimeout(timer);
-    } else if (room?.status === 'judged' && room?.judge_result && !hasAutoOpenedJudgeRef.current) {
+    } else if (
+      (room?.status === 'judged' || (!canTriggerJudge && Boolean(room?.judge_result))) &&
+      room?.judge_result &&
+      !hasAutoOpenedJudgeRef.current
+    ) {
       hasAutoOpenedJudgeRef.current = true;
       const timer = setTimeout(() => {
         setIsJudgeModalOpen(true);
@@ -1026,7 +1029,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const showInlineInviteInput = isWaitingPrivateSpectator && (!hasQueryCode || Boolean(joinError));
   const isPendingJudge =
     (room.status === 'completed' || room.status === 'finished' || room.status === 'judging') &&
-    !room.judge_result;
+    (!room.judge_result || Boolean(judgeError));
 
   return (
     <div className="flex-grow w-full max-w-[100rem] mx-auto px-3 sm:px-6 md:px-12 py-3 md:py-10 h-[calc(100dvh-73px)] md:h-auto md:min-h-[calc(100dvh-73px)] font-sans flex flex-col overflow-hidden md:overflow-visible">
@@ -1510,7 +1513,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             )}
 
             {/* View Judge Result Button */}
-            {room.status === 'judged' && !isJudging && (
+            {(room.status === 'judged' || Boolean(room.judge_result)) && !isJudging && (
               <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-800">
                 <button 
                   onClick={() => setIsJudgeModalOpen(true)}
@@ -1724,7 +1727,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
             )}
 
             {/* View Judge Result */}
-            {room.status === 'judged' && !isJudging && (
+            {(room.status === 'judged' || Boolean(room.judge_result)) && !isJudging && (
               <button
                 onClick={() => {
                   setIsMobileSidebarOpen(false);
