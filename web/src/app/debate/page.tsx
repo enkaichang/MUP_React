@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { 
-  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle, Loader2, Eye, Trophy, Crown, Shuffle, Lock, Globe
+  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle, Loader2, Eye, Trophy, Crown, Lock, Globe
 } from 'lucide-react';
 import PostingTermsNotice from '@/components/PostingTermsNotice';
 import { createClient } from '@/utils/supabase/client';
@@ -12,7 +12,6 @@ import {
   getWaitingRooms,
   getMyWaitingRooms,
   createDebateRoom,
-  joinMatchmakingQueue,
   getRoomByInviteCode,
   getLeaderboard,
   type DebateRoomData,
@@ -134,12 +133,6 @@ export default function DebatePage() {
   const [isJoining, setIsJoining] = useState(false);
   const [joinErrorMsg, setJoinErrorMsg] = useState('');
 
-  // Matchmaking modal state
-  const [isMatchmakingModalOpen, setIsMatchmakingModalOpen] = useState(false);
-  const [matchmakingStance, setMatchmakingStance] = useState<'pro' | 'con'>('pro');
-  const [isMatchmaking, setIsMatchmaking] = useState(false);
-  const [matchmakingError, setMatchmakingError] = useState('');
-
   const openCreateModal = () => {
     setErrorMsg('');
     setIsModalOpen(true);
@@ -155,14 +148,6 @@ export default function DebatePage() {
   const closeJoinModal = () => {
     setIsJoinModalOpen(false);
     setJoinErrorMsg('');
-  };
-  const openMatchmakingModal = () => {
-    setMatchmakingError('');
-    setIsMatchmakingModalOpen(true);
-  };
-  const closeMatchmakingModal = () => {
-    setIsMatchmakingModalOpen(false);
-    setMatchmakingError('');
   };
 
   useEffect(() => {
@@ -295,27 +280,6 @@ export default function DebatePage() {
       supabase.removeChannel(channel);
     };
   }, [supabase]);
-
-  const handleMatchmaking = async () => {
-    if (isMatchmaking) return;
-    setIsMatchmaking(true);
-    setMatchmakingError('');
-    try {
-      const res = await joinMatchmakingQueue(matchmakingStance);
-      if (res.error) {
-        setMatchmakingError(res.error);
-      } else if (res.roomId) {
-        setIsMatchmakingModalOpen(false);
-        router.push(`/debate/${res.roomId}`);
-      } else {
-        setMatchmakingError('配對失敗，請稍後再試');
-      }
-    } catch {
-      setMatchmakingError('隨機配對失敗，請稍後再試');
-    } finally {
-      setIsMatchmaking(false);
-    }
-  };
 
   const handleCreateRoom = async () => {
     if (!title.trim()) {
@@ -553,13 +517,6 @@ export default function DebatePage() {
               <Eye className="w-5 h-5" />
               觀戰大廳
             </Link>
-            <button
-              onClick={openMatchmakingModal}
-              className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 min-h-[44px] bg-primary text-white dark:text-slate-950 rounded-full text-sm md:text-base font-bold hover:bg-primary/90 transition-all cursor-pointer"
-            >
-              <Shuffle className="w-5 h-5" />
-              隨機配對
-            </button>
             {!loadingRooms && (liveRooms.length > 0 || Boolean(roomsError)) && (
               <>
                 <button 
@@ -1014,89 +971,6 @@ export default function DebatePage() {
                   <>
                     <Plus className="w-5 h-5" />
                     進入辯論
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Matchmaking Modal */}
-      {isMatchmakingModalOpen && (
-        <div
-          onClick={closeMatchmakingModal}
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300"
-          >
-            <button
-              onClick={closeMatchmakingModal}
-              aria-label="關閉隨機配對視窗"
-              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
-            >
-              <X className="w-6 h-6" />
-            </button>
-            <div className="text-center mb-6 sm:mb-8">
-              <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-primary/10 text-primary mb-3 sm:mb-4">
-                <Shuffle className="w-7 h-7 sm:w-8 sm:h-8" />
-              </div>
-              <h3 className="text-2xl font-bold text-foreground font-display">隨機配對辯論</h3>
-              <p className="text-sm text-muted-foreground mt-2">選擇你的立場，立即加入或建立公開配對房間</p>
-            </div>
-
-            <div className="space-y-5 sm:space-y-6 text-left">
-              <div>
-                <span className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">選擇立場</span>
-                <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-                  <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${matchmakingStance === 'pro' ? 'border-primary bg-primary text-white dark:text-slate-950' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-primary/50 dark:hover:border-primary/50'}`}>
-                    <input
-                      type="radio"
-                      name="matchmakingStance"
-                      value="pro"
-                      checked={matchmakingStance === 'pro'}
-                      onChange={() => setMatchmakingStance('pro')}
-                      className="hidden"
-                    />
-                    正方（贊成）
-                  </label>
-                  <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${matchmakingStance === 'con' ? 'border-error bg-error text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-error/50'}`}>
-                    <input
-                      type="radio"
-                      name="matchmakingStance"
-                      value="con"
-                      checked={matchmakingStance === 'con'}
-                      onChange={() => setMatchmakingStance('con')}
-                      className="hidden"
-                    />
-                    反方（反對）
-                  </label>
-                </div>
-              </div>
-
-              {matchmakingError && (
-                <div className="flex items-center gap-2 text-error text-sm font-bold bg-error/10 p-3 rounded-lg">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  {matchmakingError}
-                </div>
-              )}
-
-              <button
-                onClick={handleMatchmaking}
-                disabled={isMatchmaking}
-                className="w-full py-4 bg-primary text-white dark:text-slate-950 rounded-full font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {isMatchmaking ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    配對中...
-                  </>
-                ) : (
-                  <>
-                    <Shuffle className="w-5 h-5" />
-                    開始配對
                   </>
                 )}
               </button>
