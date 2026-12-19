@@ -72,7 +72,8 @@ export async function getAsyncDebateStanceCounts(
   const { data, error } = await supabase
     .from('async_debate_posts')
     .select('article_id, stance')
-    .in('article_id', uniqueIds);
+    .in('article_id', uniqueIds)
+    .is('parent_post_id', null);
 
   if (error || !data) {
     if (error) console.error('Error fetching async debate stance counts:', error);
@@ -249,6 +250,63 @@ export async function likeAsyncDebatePost(postId: string) {
     liked: Boolean(result.liked),
     liked_by_users: Array.isArray(result.liked_by_users) ? result.liked_by_users : [],
   };
+}
+
+export async function updateAsyncDebatePost(
+  postId: string,
+  title: string,
+  content: string,
+  stance: 'pro' | 'con'
+) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  if (!user) return { error: 'Not authenticated' };
+
+  const normalizedPostId = typeof postId === 'string' ? postId.trim() : '';
+  if (!normalizedPostId) return { error: 'Invalid post ID' };
+
+  const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+  const trimmedContent = typeof content === 'string' ? content.trim() : '';
+
+  if (!trimmedTitle || trimmedTitle.length > 200) {
+    return { error: '標題長度須介於 1 到 200 字之間' };
+  }
+  if (!trimmedContent || trimmedContent.length > 10000) {
+    return { error: '論述內容長度須介於 1 到 10000 字之間' };
+  }
+  if (stance !== 'pro' && stance !== 'con') {
+    return { error: '無效的立場' };
+  }
+
+  const { data: post, error: fetchError } = await supabase
+    .from('async_debate_posts')
+    .select('user_id')
+    .eq('id', normalizedPostId)
+    .maybeSingle();
+
+  if (fetchError || !post) return { error: 'Post not found' };
+  if (post.user_id !== user.id) return { error: 'Unauthorized' };
+
+  const { data: updatedPost, error } = await supabase
+    .from('async_debate_posts')
+    .update({
+      title: trimmedTitle,
+      content: trimmedContent,
+      stance,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', normalizedPostId)
+    .eq('user_id', user.id)
+    .select()
+    .single();
+
+  if (error || !updatedPost) {
+    console.error('Error updating async debate post:', error);
+    return { error: '更新失敗，請稍後再試' };
+  }
+
+  return { success: true, post: updatedPost };
 }
 
 export async function deleteAsyncDebatePost(postId: string) {

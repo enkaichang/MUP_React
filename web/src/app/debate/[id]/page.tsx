@@ -14,6 +14,7 @@ import {
   joinRoom,
   cancelDebateRoom,
   claimTurnTimeout,
+  getPrivateRoomJoinInfo,
   type DebateRoomData,
   type DebateMessageData,
 } from '@/app/actions/debate';
@@ -62,6 +63,8 @@ function formatInviteCodeValue(raw: string): string {
   return val;
 }
 
+const INVITE_CODE_PATTERN = /^[A-Z0-9]{3}-[A-Z0-9]{3}-[A-Z0-9]{3}$/;
+
 type ExtendedRoomData = DebateRoomData & {
   user_vote?: 'pro' | 'con' | null;
   server_now?: string;
@@ -102,6 +105,14 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [hasQueryCode, setHasQueryCode] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [privateJoinInfo, setPrivateJoinInfo] = useState<{
+    roomId: string;
+    code: string;
+    openStance: 'pro' | 'con' | null;
+    status?: string;
+    error?: string;
+  } | null>(null);
+  const [checkingPrivateCodeKey, setCheckingPrivateCodeKey] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
@@ -273,6 +284,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       setLoadedDraftKey(null);
       setMessageInput('');
       setMessages([]);
+      setPrivateJoinInfo(null);
+      setCheckingPrivateCodeKey(null);
       try {
         const [{ data: { user } }, roomRes, msgRes] = await Promise.all([
           supabase.auth.getUser(),
@@ -478,10 +491,10 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     const tick = () => {
       if (cancelled) return;
       const adjustedNow = Date.now() + clockOffsetMs;
-      const remaining = Math.max(0, Math.floor((endMs - adjustedNow) / 1000));
+      const remaining = Math.max(0, Math.ceil((endMs - adjustedNow) / 1000));
       setRawTimeLeft(remaining);
 
-      if (remaining === 0 && !timeoutTriggered) {
+      if (remaining === 0 && (myRole === 'pro' || myRole === 'con') && !timeoutTriggered) {
         timeoutTriggered = true;
         claimTurnTimeout(id)
           .then(async (res) => {
@@ -526,7 +539,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       clearInterval(interval);
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [room?.turn_end_at, room?.status, clockOffsetMs, id, applyRoomData]);
+  }, [room?.turn_end_at, room?.status, clockOffsetMs, id, myRole, applyRoomData]);
 
   const timeLeft = room?.turn_end_at && room.status === 'active' ? rawTimeLeft : 0;
 
@@ -844,12 +857,68 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     }
   };
 
+  const normalizedInviteCode = inviteCodeInput.trim().toUpperCase();
+  const isCompleteInviteCode = INVITE_CODE_PATTERN.test(normalizedInviteCode);
+  const isPrivateAccessError = Boolean(roomError?.includes('私人') || hasQueryCode);
+  const shouldLookupPrivateJoinInfo = !isLoadingRoom && !room && isPrivateAccessError && isCompleteInviteCode;
+  const currentPrivateCodeKey = `${id}:${normalizedInviteCode}`;
+  const activePrivateJoinInfo =
+    shouldLookupPrivateJoinInfo &&
+    privateJoinInfo?.roomId === id &&
+    privateJoinInfo?.code === normalizedInviteCode
+      ? privateJoinInfo
+      : null;
+  const isCheckingPrivateCode =
+    shouldLookupPrivateJoinInfo && checkingPrivateCodeKey === currentPrivateCodeKey;
+
+  useEffect(() => {
+    if (!shouldLookupPrivateJoinInfo) return;
+
+    let cancelled = false;
+    Promise.resolve()
+      .then(async () => {
+        if (cancelled) return;
+        setCheckingPrivateCodeKey(currentPrivateCodeKey);
+        const res = await getPrivateRoomJoinInfo(id, normalizedInviteCode);
+        if (cancelled) return;
+        setPrivateJoinInfo({
+          roomId: id,
+          code: normalizedInviteCode,
+          openStance: res.openStance ?? null,
+          status: res.status,
+          error: res.error,
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPrivateJoinInfo({
+          roomId: id,
+          code: normalizedInviteCode,
+          openStance: null,
+          error: '查詢房間席位失敗，請稍後再試',
+        });
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setCheckingPrivateCodeKey((prev) => (prev === currentPrivateCodeKey ? null : prev));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, shouldLookupPrivateJoinInfo, normalizedInviteCode, currentPrivateCodeKey]);
+
   if (isLoadingRoom && !room && !roomError) {
     return <div className="p-20 text-center text-muted-foreground">載入中...</div>;
   }
 
   if (!room) {
-    const isPrivateAccessError = Boolean(roomError?.includes('私人') || hasQueryCode);
+    const vacantStance =
+      !isCheckingPrivateCode && activePrivateJoinInfo && !activePrivateJoinInfo.error
+        ? activePrivateJoinInfo.openStance
+        : null;
+    const hasValidatedSeat = vacantStance === 'pro' || vacantStance === 'con';
     return (
       <div className="max-w-lg mx-auto my-12 md:my-20 px-4">
         <div className="bg-background dark:bg-[#111111] rounded-[2rem] border border-gray-200 dark:border-gray-800 p-6 sm:p-8 shadow-sm text-center space-y-5">
@@ -869,6 +938,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                   value={inviteCodeInput}
                   onChange={(e) => {
                     setInviteCodeInput(formatInviteCodeValue(e.target.value));
+                    setPrivateJoinInfo(null);
                     if (joinError) setJoinError(null);
                   }}
                   placeholder="例如：ABC-DEF-GHI"
@@ -877,6 +947,27 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 />
               </div>
 
+              {isCheckingPrivateCode && (
+                <p className="text-xs font-bold text-muted-foreground text-center flex items-center justify-center gap-1.5">
+                  <span className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                  正在查詢空缺席位...
+                </p>
+              )}
+
+              {!isCheckingPrivateCode && hasValidatedSeat && (
+                <div className="rounded-xl bg-primary/10 border border-primary/20 px-3.5 py-2.5 text-center">
+                  <span className="text-xs font-bold text-primary">
+                    目前空缺席位：{vacantStance === 'pro' ? '正方（贊成）' : '反方（反對）'}
+                  </span>
+                </div>
+              )}
+
+              {!isCheckingPrivateCode && activePrivateJoinInfo?.error && !joinError && (
+                <p className="text-xs font-bold text-red-500 text-center">
+                  {activePrivateJoinInfo.error}
+                </p>
+              )}
+
               {joinError && (
                 <p className="text-xs font-bold text-red-500 text-center">{joinError}</p>
               )}
@@ -884,17 +975,29 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               <div className="flex gap-3">
                 <button
                   onClick={() => handleJoin('pro')}
-                  disabled={isJoining}
-                  className="flex-1 min-h-[44px] py-3 bg-primary hover:bg-primary/90 text-white text-sm font-bold rounded-full transition-colors disabled:opacity-50"
+                  disabled={isJoining || (hasValidatedSeat && vacantStance !== 'pro')}
+                  className={`flex-1 min-h-[44px] py-3 text-sm font-bold rounded-full transition-all ${
+                    hasValidatedSeat && vacantStance !== 'pro'
+                      ? 'bg-muted text-muted-foreground border border-gray-200 dark:border-gray-700 opacity-50 cursor-not-allowed'
+                      : hasValidatedSeat && vacantStance === 'pro'
+                      ? 'bg-primary hover:bg-primary/90 text-white ring-2 ring-primary ring-offset-2 ring-offset-background dark:ring-offset-[#111111] shadow-lg shadow-primary/25 disabled:opacity-50'
+                      : 'bg-primary hover:bg-primary/90 text-white disabled:opacity-50'
+                  }`}
                 >
-                  {isJoining ? '加入中...' : '加入正方'}
+                  {isJoining ? '加入中...' : hasValidatedSeat && vacantStance !== 'pro' ? '正方已有對手' : '加入正方'}
                 </button>
                 <button
                   onClick={() => handleJoin('con')}
-                  disabled={isJoining}
-                  className="flex-1 min-h-[44px] py-3 bg-gray-600 hover:bg-gray-700 text-white text-sm font-bold rounded-full transition-colors disabled:opacity-50"
+                  disabled={isJoining || (hasValidatedSeat && vacantStance !== 'con')}
+                  className={`flex-1 min-h-[44px] py-3 text-sm font-bold rounded-full transition-all ${
+                    hasValidatedSeat && vacantStance !== 'con'
+                      ? 'bg-muted text-muted-foreground border border-gray-200 dark:border-gray-700 opacity-50 cursor-not-allowed'
+                      : hasValidatedSeat && vacantStance === 'con'
+                      ? 'bg-gray-700 hover:bg-gray-800 text-white ring-2 ring-gray-500 ring-offset-2 ring-offset-background dark:ring-offset-[#111111] shadow-lg disabled:opacity-50'
+                      : 'bg-gray-600 hover:bg-gray-700 text-white disabled:opacity-50'
+                  }`}
                 >
-                  {isJoining ? '加入中...' : '加入反方'}
+                  {isJoining ? '加入中...' : hasValidatedSeat && vacantStance !== 'con' ? '反方已有對手' : '加入反方'}
                 </button>
               </div>
             </div>
@@ -1179,7 +1282,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                 最少 {minMessageLength} 字
               </span>
-              <span className={messageInput.length >= minMessageLength ? 'text-primary' : ''}>{messageInput.length} 字</span>
+              <span className={messageInput.trim().length >= minMessageLength ? 'text-primary' : ''}>{messageInput.trim().length} 字</span>
             </div>
             <div className="px-1 mt-1.5 pt-1.5 md:mt-2 md:pt-2 border-t border-gray-100 dark:border-gray-800">
               <PostingTermsNotice variant="minimal" />
@@ -1392,7 +1495,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                         </div>
                       </>
                     )}
-                    {!isJudging && isParticipant && room.status === 'completed' && (
+                    {!isJudging && isParticipant && (room.status === 'completed' || room.status === 'finished') && (
                       <button
                         onClick={() => handleJudge()}
                         className="mt-3 w-full bg-primary hover:bg-primary/90 text-white font-bold py-2.5 rounded-full text-xs transition-all"
@@ -1607,7 +1710,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                       <div className="h-full bg-primary rounded-full transition-all duration-150 ease-linear" style={{ width: `${judgeProgress}%` }}></div>
                     </div>
                   )}
-                  {!isJudging && isParticipant && room.status === 'completed' && (
+                  {!isJudging && isParticipant && (room.status === 'completed' || room.status === 'finished') && (
                     <button
                       onClick={() => handleJudge()}
                       className="mt-3 w-full bg-primary hover:bg-primary/90 text-white font-bold min-h-[44px] py-2 rounded-full text-xs transition-all"

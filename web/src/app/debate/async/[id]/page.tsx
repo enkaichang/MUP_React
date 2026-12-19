@@ -4,11 +4,17 @@ import Link from 'next/link';
 import { use, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Users, Clock, CheckCircle2, ThumbsUp, MessageCircle,
-  XCircle, Plus, X, Trash2
+  XCircle, Plus, X, Trash2, Pencil, Loader2
 } from 'lucide-react';
 import PostingTermsNotice from '@/components/PostingTermsNotice';
 import { getArticle } from '@/app/actions/article';
-import { getAsyncDebatePosts, createAsyncDebatePost, likeAsyncDebatePost, deleteAsyncDebatePost } from '@/app/actions/async_debate';
+import {
+  getAsyncDebatePosts,
+  createAsyncDebatePost,
+  updateAsyncDebatePost,
+  likeAsyncDebatePost,
+  deleteAsyncDebatePost,
+} from '@/app/actions/async_debate';
 import { createClient } from '@/utils/supabase/client';
 import { ArticleWithScore, AsyncDebatePost } from '@/types/supabase';
 
@@ -19,12 +25,14 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
   const [loading, setLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
-  // Modal State
+  // Modal & Sort State
+  const [sortBy, setSortBy] = useState<'latest' | 'popular'>('latest');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
   const [newStance, setNewStance] = useState<'pro' | 'con'>('pro');
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const likingPostIdsRef = useRef<Set<string>>(new Set());
   const deletingPostIdsRef = useRef<Set<string>>(new Set());
@@ -97,24 +105,79 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
     };
   }, [id]);
 
-  const handleCreatePost = async () => {
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingPostId(null);
+    setReplyingTo(null);
+    setNewTitle('');
+    setNewContent('');
+  };
+
+  const openCreateModal = (stance: 'pro' | 'con') => {
+    setEditingPostId(null);
+    setReplyingTo(null);
+    setNewStance(stance);
+    setNewTitle('');
+    setNewContent('');
+    setIsModalOpen(true);
+  };
+
+  const openReplyModal = (parentPost: AsyncDebatePost) => {
+    setEditingPostId(null);
+    setReplyingTo(parentPost.id);
+    setNewStance(parentPost.stance === 'con' ? 'con' : 'pro');
+    setNewTitle(`回覆: ${parentPost.title}`);
+    setNewContent('');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (targetPost: AsyncDebatePost) => {
+    setEditingPostId(targetPost.id);
+    setReplyingTo(null);
+    setNewTitle(targetPost.title);
+    setNewContent(targetPost.content);
+    setNewStance(targetPost.stance === 'con' ? 'con' : 'pro');
+    setIsModalOpen(true);
+  };
+
+  const handleSubmitPost = async () => {
     if (!newTitle.trim() || !newContent.trim() || isSubmitting) return;
     setIsSubmitting(true);
     try {
+      if (editingPostId) {
+        const res = await updateAsyncDebatePost(editingPostId, newTitle, newContent, newStance);
+        if (!isMountedRef.current) return;
+        if (res.success && res.post) {
+          const updated = res.post;
+          setPosts(prev => prev.map(p => (
+            p.id === editingPostId
+              ? {
+                  ...p,
+                  title: updated.title,
+                  content: updated.content,
+                  stance: updated.stance,
+                  updated_at: updated.updated_at,
+                }
+              : p
+          )));
+          closeModal();
+        } else {
+          alert('更新失敗: ' + (res.error || '請稍後再試'));
+        }
+        return;
+      }
+
       const res = await createAsyncDebatePost(id, newTitle, newContent, newStance, replyingTo);
       if (!isMountedRef.current) return;
       if (res.success) {
-        setIsModalOpen(false);
-        setReplyingTo(null);
-        setNewTitle('');
-        setNewContent('');
+        closeModal();
         await fetchData(); // refresh posts
       } else {
         alert('發布失敗: ' + (res.error || '請稍後再試'));
       }
     } catch {
       if (isMountedRef.current) {
-        alert('發布失敗，請稍後再試');
+        alert(editingPostId ? '更新失敗，請稍後再試' : '發布失敗，請稍後再試');
       }
     } finally {
       if (isMountedRef.current) {
@@ -190,14 +253,22 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
   };
 
   if (loading) {
-    return <div className="flex-grow flex items-center justify-center py-32"><span className="material-symbols-outlined animate-spin text-4xl text-primary">progress_activity</span></div>;
+    return <div className="flex-grow flex items-center justify-center py-32"><Loader2 className="w-10 h-10 animate-spin text-primary" /></div>;
   }
 
   if (!article || !article.async_debate) {
     return <div className="flex-grow flex items-center justify-center py-32 text-xl font-bold">找不到此議題，或該文章並未啟用非同步辯論。</div>;
   }
 
-  const rootPosts = posts.filter(p => !p.parent_post_id);
+  const rootPosts = posts
+    .filter(p => !p.parent_post_id)
+    .sort((a, b) => {
+      if (sortBy === 'popular') {
+        const diff = (b.liked_by_users?.length || 0) - (a.liked_by_users?.length || 0);
+        if (diff !== 0) return diff;
+      }
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
   const proPosts = rootPosts.filter(p => p.stance === 'pro');
   const conPosts = rootPosts.filter(p => p.stance === 'con');
 
@@ -216,16 +287,26 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
       <div key={post.id} className="space-y-4 min-w-0">
         <article className={`bg-background dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-5 sm:p-8 space-y-4 ${isPro ? 'hover:border-success/30' : 'hover:border-error/30'} transition-colors group relative min-w-0`}>
           {isAuthor && (
-            <button
-              onClick={() => handleDelete(post.id)}
-              aria-label="刪除論述"
-              className="absolute top-3 right-3 sm:top-5 sm:right-5 min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-error transition-colors rounded-full"
-              title="刪除"
-            >
-              <Trash2 className="w-5 h-5" />
-            </button>
+            <div className="absolute top-3 right-3 sm:top-5 sm:right-5 flex items-center gap-1">
+              <button
+                onClick={() => openEditModal(post)}
+                aria-label="編輯論述"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-primary transition-colors rounded-full"
+                title="編輯"
+              >
+                <Pencil className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+              <button
+                onClick={() => handleDelete(post.id)}
+                aria-label="刪除論述"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-error transition-colors rounded-full"
+                title="刪除"
+              >
+                <Trash2 className="w-5 h-5" />
+              </button>
+            </div>
           )}
-          <div className="flex items-center gap-3 pr-10 min-w-0">
+          <div className="flex items-center gap-3 pr-24 min-w-0">
             <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-sm font-bold text-gray-500 shrink-0">
               {(post.author_profile?.display_name || post.author_profile?.username || 'U')[0].toUpperCase()}
             </div>
@@ -249,12 +330,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                 <ThumbsUp className={`w-4 h-4 ${hasLiked ? 'fill-current' : ''}`} /> {(post.liked_by_users || []).length}
               </button>
               <button
-                onClick={() => {
-                  setReplyingTo(post.id);
-                  setNewStance(post.stance === 'con' ? 'con' : 'pro');
-                  setNewTitle(`回覆: ${post.title}`);
-                  setIsModalOpen(true);
-                }}
+                onClick={() => openReplyModal(post)}
                 className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary min-h-[44px] px-2 transition-colors"
               >
                 <MessageCircle className="w-4 h-4" /> 回覆 ({postReplies.length})
@@ -274,16 +350,26 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
               return (
                 <article key={reply.id} className={`bg-gray-50 dark:bg-[#161616] border border-gray-100 dark:border-gray-800 rounded-2xl p-4 sm:p-5 space-y-3 relative group min-w-0`}>
                   {isReplyAuthor && (
-                    <button
-                      onClick={() => handleDelete(reply.id)}
-                      aria-label="刪除回覆"
-                      className="absolute top-2 right-2 sm:top-3 sm:right-3 min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-error transition-colors rounded-full"
-                      title="刪除"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="absolute top-2 right-2 sm:top-3 sm:right-3 flex items-center gap-0.5">
+                      <button
+                        onClick={() => openEditModal(reply)}
+                        aria-label="編輯回覆"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-primary transition-colors rounded-full"
+                        title="編輯"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(reply.id)}
+                        aria-label="刪除回覆"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-error transition-colors rounded-full"
+                        title="刪除"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
-                  <div className="flex items-center gap-2 pr-10 min-w-0">
+                  <div className="flex items-center gap-2 pr-24 min-w-0">
                     <div className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-500 shrink-0">
                       {(reply.author_profile?.display_name || reply.author_profile?.username || 'U')[0].toUpperCase()}
                     </div>
@@ -371,18 +457,46 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
           </div>
           <div className="flex flex-wrap gap-2 w-full sm:w-auto">
             <button
-              onClick={() => { setNewStance('pro'); setIsModalOpen(true); }}
+              onClick={() => openCreateModal('pro')}
               className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-6 py-2.5 bg-success text-white rounded-full font-bold hover:scale-105 transition-transform whitespace-nowrap"
             >
               撰寫支持論述
             </button>
             <button
-              onClick={() => { setNewStance('con'); setIsModalOpen(true); }}
+              onClick={() => openCreateModal('con')}
               className="flex-1 sm:flex-initial min-h-[44px] px-4 sm:px-6 py-2.5 bg-error text-white rounded-full font-bold hover:scale-105 transition-transform whitespace-nowrap"
             >
               撰寫反對論述
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Sort Toggle */}
+      <div className="flex items-center justify-end mb-6">
+        <div className="inline-flex items-center gap-1 p-1 bg-muted rounded-full border border-gray-200 dark:border-gray-800">
+          <button
+            type="button"
+            onClick={() => setSortBy('latest')}
+            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${
+              sortBy === 'latest'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            最新
+          </button>
+          <button
+            type="button"
+            onClick={() => setSortBy('popular')}
+            className={`min-h-[36px] px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${
+              sortBy === 'popular'
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            最熱門
+          </button>
         </div>
       </div>
 
@@ -430,14 +544,14 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
       {/* Floating Action Button for Mobile */}
       <div className="fixed bottom-6 right-5 z-[60] lg:hidden flex flex-col gap-3">
         <button
-          onClick={() => { setNewStance('pro'); setIsModalOpen(true); }}
+          onClick={() => openCreateModal('pro')}
           aria-label="撰寫支持論述"
           className="w-14 h-14 bg-success text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
         >
           <ThumbsUp className="w-6 h-6" />
         </button>
         <button
-          onClick={() => { setNewStance('con'); setIsModalOpen(true); }}
+          onClick={() => openCreateModal('con')}
           aria-label="撰寫反對論述"
           className="w-14 h-14 bg-error text-white rounded-full shadow-2xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all"
         >
@@ -445,17 +559,12 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
         </button>
       </div>
 
-      {/* Write Post Modal */}
+      {/* Write / Edit Post Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="bg-white rounded-[2rem] shadow-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 relative animate-in fade-in zoom-in duration-300">
             <button
-              onClick={() => {
-                setIsModalOpen(false);
-                setReplyingTo(null);
-                setNewTitle('');
-                setNewContent('');
-              }}
+              onClick={closeModal}
               aria-label="關閉撰寫視窗"
               className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-colors"
             >
@@ -466,7 +575,7 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
                 {newStance === 'pro' ? <CheckCircle2 className="w-7 h-7 sm:w-8 sm:h-8" /> : <XCircle className="w-7 h-7 sm:w-8 sm:h-8" />}
               </div>
               <h3 className="text-2xl font-bold text-foreground font-display">
-                {replyingTo ? '撰寫回覆' : `撰寫${newStance === 'pro' ? '支持' : '反對'}論述`}
+                {editingPostId ? '編輯論述' : replyingTo ? '撰寫回覆' : `撰寫${newStance === 'pro' ? '支持' : '反對'}論述`}
               </h3>
               <p className="text-sm text-muted-foreground mt-2">分享你的觀點，讓更多人聽見你的聲音</p>
             </div>
@@ -528,14 +637,19 @@ export default function AsyncDebatePage({ params }: { params: Promise<{ id: stri
               <PostingTermsNotice variant="compact" />
 
               <button
-                onClick={handleCreatePost}
+                onClick={handleSubmitPost}
                 disabled={isSubmitting || !newTitle.trim() || !newContent.trim()}
                 className={`w-full py-4 ${newStance === 'pro' ? 'bg-success' : 'bg-error'} text-white rounded-full font-bold text-lg hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
               >
                 {isSubmitting ? (
                   <>
-                    <span className="material-symbols-outlined animate-spin text-xl">progress_activity</span>
-                    發布中...
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    {editingPostId ? '儲存中...' : '發布中...'}
+                  </>
+                ) : editingPostId ? (
+                  <>
+                    <Pencil className="w-5 h-5" />
+                    儲存變更
                   </>
                 ) : (
                   <>

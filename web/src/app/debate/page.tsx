@@ -1,15 +1,18 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { 
-  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle, Loader2, Eye, Trophy, Crown
+  Users, Clock, Plus, PlusCircle, Radio, ChevronLeft, ChevronRight, X, AlertCircle, Loader2, Eye, Trophy, Crown, Shuffle, Lock, Globe
 } from 'lucide-react';
 import PostingTermsNotice from '@/components/PostingTermsNotice';
+import { createClient } from '@/utils/supabase/client';
 import {
   getWaitingRooms,
+  getMyWaitingRooms,
   createDebateRoom,
+  joinMatchmakingQueue,
   getRoomByInviteCode,
   getLeaderboard,
   type DebateRoomData,
@@ -99,12 +102,15 @@ interface AsyncDebateCard {
 
 export default function DebatePage() {
   const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
+  const roomsRequestIdRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [asyncDebatesData, setAsyncDebatesData] = useState<AsyncDebateCard[]>([]);
   const [loadingAsync, setLoadingAsync] = useState(true);
   
   // Live rooms state
   const [liveRooms, setLiveRooms] = useState<DebateRoomData[]>([]);
+  const [myWaitingRooms, setMyWaitingRooms] = useState<DebateRoomData[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [roomsError, setRoomsError] = useState<string | null>(null);
 
@@ -128,27 +134,66 @@ export default function DebatePage() {
   const [isJoining, setIsJoining] = useState(false);
   const [joinErrorMsg, setJoinErrorMsg] = useState('');
 
+  // Matchmaking modal state
+  const [isMatchmakingModalOpen, setIsMatchmakingModalOpen] = useState(false);
+  const [matchmakingStance, setMatchmakingStance] = useState<'pro' | 'con'>('pro');
+  const [isMatchmaking, setIsMatchmaking] = useState(false);
+  const [matchmakingError, setMatchmakingError] = useState('');
+
+  const openCreateModal = () => {
+    setErrorMsg('');
+    setIsModalOpen(true);
+  };
+  const closeCreateModal = () => {
+    setIsModalOpen(false);
+    setErrorMsg('');
+  };
+  const openJoinModal = () => {
+    setJoinErrorMsg('');
+    setIsJoinModalOpen(true);
+  };
+  const closeJoinModal = () => {
+    setIsJoinModalOpen(false);
+    setJoinErrorMsg('');
+  };
+  const openMatchmakingModal = () => {
+    setMatchmakingError('');
+    setIsMatchmakingModalOpen(true);
+  };
+  const closeMatchmakingModal = () => {
+    setIsMatchmakingModalOpen(false);
+    setMatchmakingError('');
+  };
+
   useEffect(() => {
     let cancelled = false;
     async function fetchData() {
-      const [roomsSettled, articlesSettled, leaderboardSettled] = await Promise.allSettled([
+      const reqId = ++roomsRequestIdRef.current;
+      const [roomsSettled, myRoomsSettled, articlesSettled, leaderboardSettled] = await Promise.allSettled([
         getWaitingRooms(),
+        getMyWaitingRooms(),
         getArticles(),
         getLeaderboard(),
       ]);
 
       if (cancelled) return;
 
-      if (roomsSettled.status === 'fulfilled') {
-        const { rooms, error } = roomsSettled.value;
-        if (error) {
-          setRoomsError(error);
-        } else if (rooms) {
-          setLiveRooms(rooms);
-          setRoomsError(null);
+      if (reqId === roomsRequestIdRef.current) {
+        if (roomsSettled.status === 'fulfilled') {
+          const { rooms, error } = roomsSettled.value;
+          if (error) {
+            setRoomsError(error);
+          } else if (rooms) {
+            setLiveRooms(rooms);
+            setRoomsError(null);
+          }
+        } else {
+          setRoomsError('無法載入等待中的辯論');
         }
-      } else {
-        setRoomsError('無法載入等待中的辯論');
+
+        if (myRoomsSettled.status === 'fulfilled' && myRoomsSettled.value.rooms) {
+          setMyWaitingRooms(myRoomsSettled.value.rooms);
+        }
       }
       setLoadingRooms(false);
 
@@ -204,6 +249,73 @@ export default function DebatePage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function refreshWaitingRooms() {
+      const reqId = ++roomsRequestIdRef.current;
+      const [roomsSettled, myRoomsSettled] = await Promise.allSettled([
+        getWaitingRooms(),
+        getMyWaitingRooms(),
+      ]);
+      if (cancelled || reqId !== roomsRequestIdRef.current) return;
+
+      if (roomsSettled.status === 'fulfilled') {
+        const { rooms, error } = roomsSettled.value;
+        if (error) {
+          setRoomsError(error);
+        } else if (rooms) {
+          setLiveRooms(rooms);
+          setRoomsError(null);
+        }
+      } else {
+        setRoomsError('無法載入等待中的辯論');
+      }
+
+      if (myRoomsSettled.status === 'fulfilled' && myRoomsSettled.value.rooms) {
+        setMyWaitingRooms(myRoomsSettled.value.rooms);
+      }
+    }
+
+    const channel = supabase
+      .channel('debate_lobby_rooms')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'debate_rooms' },
+        () => {
+          if (cancelled) return;
+          void refreshWaitingRooms();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      cancelled = true;
+      supabase.removeChannel(channel);
+    };
+  }, [supabase]);
+
+  const handleMatchmaking = async () => {
+    if (isMatchmaking) return;
+    setIsMatchmaking(true);
+    setMatchmakingError('');
+    try {
+      const res = await joinMatchmakingQueue(matchmakingStance);
+      if (res.error) {
+        setMatchmakingError(res.error);
+      } else if (res.roomId) {
+        setIsMatchmakingModalOpen(false);
+        router.push(`/debate/${res.roomId}`);
+      } else {
+        setMatchmakingError('配對失敗，請稍後再試');
+      }
+    } catch {
+      setMatchmakingError('隨機配對失敗，請稍後再試');
+    } finally {
+      setIsMatchmaking(false);
+    }
+  };
 
   const handleCreateRoom = async () => {
     if (!title.trim()) {
@@ -441,16 +553,23 @@ export default function DebatePage() {
               <Eye className="w-5 h-5" />
               觀戰大廳
             </Link>
-            {!loadingRooms && liveRooms.length > 0 && (
+            <button
+              onClick={openMatchmakingModal}
+              className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 min-h-[44px] bg-primary text-white dark:text-slate-950 rounded-full text-sm md:text-base font-bold hover:bg-primary/90 transition-all cursor-pointer"
+            >
+              <Shuffle className="w-5 h-5" />
+              隨機配對
+            </button>
+            {!loadingRooms && (liveRooms.length > 0 || Boolean(roomsError)) && (
               <>
                 <button 
-                  onClick={() => setIsJoinModalOpen(true)}
+                  onClick={openJoinModal}
                   className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 min-h-[44px] bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full text-sm md:text-base font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-all cursor-pointer">
                   <Plus className="w-5 h-5" />
                   輸入邀請碼
                 </button>
                 <button 
-                  onClick={() => setIsModalOpen(true)}
+                  onClick={openCreateModal}
                   className="flex items-center gap-2 px-5 py-2.5 md:px-6 md:py-3 min-h-[44px] bg-primary/10 border border-primary/20 text-primary rounded-full text-sm md:text-base font-bold hover:bg-primary/20 transition-all cursor-pointer">
                   <PlusCircle className="w-5 h-5" />
                   開設新辯論
@@ -459,6 +578,62 @@ export default function DebatePage() {
             )}
           </div>
         </div>
+
+        {/* My Waiting Rooms */}
+        {myWaitingRooms.length > 0 && (
+          <div className="mb-8 bg-white dark:bg-[#111111] border border-primary/25 dark:border-primary/30 rounded-[2rem] p-5 sm:p-6 shadow-sm">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h3 className="text-base md:text-lg font-bold text-foreground font-display flex items-center gap-2">
+                <Radio className="w-4 h-4 text-primary animate-pulse" />
+                我的等待中房間
+              </h3>
+              <span className="text-xs font-bold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full">
+                {myWaitingRooms.length} 間
+              </span>
+            </div>
+            <div className="space-y-3">
+              {myWaitingRooms.map((room) => {
+                const isPrivate = room.visibility === 'private';
+                return (
+                  <div
+                    key={room.id}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-gray-50/80 dark:bg-white/[0.03] border border-gray-200/80 dark:border-gray-800"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm sm:text-base font-semibold text-foreground truncate">
+                        {room.custom_topic_title || '無標題'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                            isPrivate
+                              ? 'bg-gray-200/80 dark:bg-gray-800 text-gray-700 dark:text-gray-300'
+                              : 'bg-primary/10 text-primary'
+                          }`}
+                        >
+                          {isPrivate ? <Lock className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
+                          {isPrivate ? '私人' : '公開'}
+                        </span>
+                        {room.invite_code && (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700 text-foreground tracking-wider">
+                            邀請碼：{room.invite_code}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <Link
+                      href={`/debate/${room.id}`}
+                      className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[40px] rounded-full bg-primary/10 border border-primary/20 text-primary text-xs sm:text-sm font-bold hover:bg-primary/20 transition-colors"
+                    >
+                      返回房間 / 取消
+                      <ChevronRight className="w-4 h-4" />
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Podium ELO Leaderboard */}
         <div className="mb-10 bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-800 rounded-[2rem] p-5 sm:p-6 md:p-8 shadow-sm">
@@ -659,14 +834,14 @@ export default function DebatePage() {
               <p>目前沒有等待中的辯論</p>
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
-                  onClick={() => setIsJoinModalOpen(true)}
+                  onClick={openJoinModal}
                   className="inline-flex items-center gap-2 px-6 py-2.5 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 rounded-full text-sm font-bold hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   輸入邀請碼
                 </button>
                 <button
-                  onClick={() => setIsModalOpen(true)}
+                  onClick={openCreateModal}
                   className="inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-white dark:text-slate-950 rounded-full text-sm font-bold hover:bg-primary/90 transition-colors cursor-pointer"
                 >
                   <PlusCircle className="w-4 h-4" />
@@ -681,7 +856,7 @@ export default function DebatePage() {
       {/* Create Room Modal */}
       {isModalOpen && (
         <div
-          onClick={() => setIsModalOpen(false)}
+          onClick={closeCreateModal}
           className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
         >
           <div
@@ -689,7 +864,7 @@ export default function DebatePage() {
             className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300"
           >
             <button 
-              onClick={() => setIsModalOpen(false)} 
+              onClick={closeCreateModal} 
               aria-label="關閉建立辯論視窗"
               className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
             >
@@ -782,7 +957,7 @@ export default function DebatePage() {
       {/* Join Room Modal */}
       {isJoinModalOpen && (
         <div
-          onClick={() => setIsJoinModalOpen(false)}
+          onClick={closeJoinModal}
           className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
         >
           <div
@@ -790,7 +965,7 @@ export default function DebatePage() {
             className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300"
           >
             <button 
-              onClick={() => setIsJoinModalOpen(false)} 
+              onClick={closeJoinModal} 
               aria-label="關閉加入辯論視窗"
               className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
             >
@@ -811,6 +986,7 @@ export default function DebatePage() {
                   type="text" 
                   value={joinCode}
                   onChange={formatInviteCodeInput}
+                  onKeyDown={(e) => e.key === 'Enter' && handleJoinRoom()}
                   placeholder="例如: ABC-DEF-GHI"
                   className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#1a1a1a] text-foreground placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all text-center tracking-widest font-mono text-lg"
                   maxLength={11}
@@ -838,6 +1014,89 @@ export default function DebatePage() {
                   <>
                     <Plus className="w-5 h-5" />
                     進入辯論
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Matchmaking Modal */}
+      {isMatchmakingModalOpen && (
+        <div
+          onClick={closeMatchmakingModal}
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111111] rounded-[2rem] shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-8 border border-gray-200 dark:border-gray-800 relative animate-in fade-in zoom-in duration-300"
+          >
+            <button
+              onClick={closeMatchmakingModal}
+              aria-label="關閉隨機配對視窗"
+              className="absolute top-4 right-4 sm:top-6 sm:right-6 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <div className="text-center mb-6 sm:mb-8">
+              <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-primary/10 text-primary mb-3 sm:mb-4">
+                <Shuffle className="w-7 h-7 sm:w-8 sm:h-8" />
+              </div>
+              <h3 className="text-2xl font-bold text-foreground font-display">隨機配對辯論</h3>
+              <p className="text-sm text-muted-foreground mt-2">選擇你的立場，立即加入或建立公開配對房間</p>
+            </div>
+
+            <div className="space-y-5 sm:space-y-6 text-left">
+              <div>
+                <span className="block text-sm font-bold text-gray-700 dark:text-gray-200 mb-2">選擇立場</span>
+                <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+                  <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${matchmakingStance === 'pro' ? 'border-primary bg-primary text-white dark:text-slate-950' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-primary/50 dark:hover:border-primary/50'}`}>
+                    <input
+                      type="radio"
+                      name="matchmakingStance"
+                      value="pro"
+                      checked={matchmakingStance === 'pro'}
+                      onChange={() => setMatchmakingStance('pro')}
+                      className="hidden"
+                    />
+                    正方（贊成）
+                  </label>
+                  <label className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl border-2 text-sm font-bold cursor-pointer transition-all ${matchmakingStance === 'con' ? 'border-error bg-error text-white' : 'border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-error/50'}`}>
+                    <input
+                      type="radio"
+                      name="matchmakingStance"
+                      value="con"
+                      checked={matchmakingStance === 'con'}
+                      onChange={() => setMatchmakingStance('con')}
+                      className="hidden"
+                    />
+                    反方（反對）
+                  </label>
+                </div>
+              </div>
+
+              {matchmakingError && (
+                <div className="flex items-center gap-2 text-error text-sm font-bold bg-error/10 p-3 rounded-lg">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  {matchmakingError}
+                </div>
+              )}
+
+              <button
+                onClick={handleMatchmaking}
+                disabled={isMatchmaking}
+                className="w-full py-4 bg-primary text-white dark:text-slate-950 rounded-full font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isMatchmaking ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    配對中...
+                  </>
+                ) : (
+                  <>
+                    <Shuffle className="w-5 h-5" />
+                    開始配對
                   </>
                 )}
               </button>

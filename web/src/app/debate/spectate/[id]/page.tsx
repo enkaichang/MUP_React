@@ -50,6 +50,8 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
   const [userVote, setUserVote] = useState<'pro' | 'con' | null>(null);
   const [isVoting, setIsVoting] = useState(false);
   const [showVoteFeedback, setShowVoteFeedback] = useState(false);
+  const [rawTimeLeft, setRawTimeLeft] = useState(0);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
 
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   const hasAutoOpenedJudgeRef = useRef(false);
@@ -99,6 +101,12 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
     if (nextRoom.user_vote !== undefined) {
       setUserVote(nextRoom.user_vote ?? null);
     }
+    if (nextRoom.server_now) {
+      const parsedServerNow = Date.parse(nextRoom.server_now);
+      if (Number.isFinite(parsedServerNow)) {
+        setClockOffsetMs(parsedServerNow - Date.now());
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -129,6 +137,8 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
       setRoomError(null);
       setIsLoadingRoom(true);
       setUserVote(null);
+      setIsJudgeModalOpen(false);
+      setShowVoteFeedback(false);
       setMessages([]);
       try {
         const [{ data: { user } }, roomRes, msgRes] = await Promise.all([
@@ -306,6 +316,28 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
     }
   }, [room?.judge_result]);
 
+  // Read-only turn countdown synced via server_now clock offset + turn_end_at
+  useEffect(() => {
+    if (!room?.turn_end_at || room.status !== 'active') return;
+    const endMs = Date.parse(room.turn_end_at);
+    if (!Number.isFinite(endMs)) return;
+
+    let cancelled = false;
+    const tick = () => {
+      if (cancelled) return;
+      const remaining = Math.max(0, Math.ceil((endMs - (Date.now() + clockOffsetMs)) / 1000));
+      setRawTimeLeft(remaining);
+    };
+
+    const initTimer = setTimeout(tick, 0);
+    const interval = setInterval(tick, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, [room?.turn_end_at, room?.status, clockOffsetMs]);
+
   const myRole: 'pro' | 'con' | 'spectator' = useMemo(() => {
     if (!currentUserId || !room) return 'spectator';
     if (room.pro_user_id === currentUserId) return 'pro';
@@ -386,6 +418,8 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
   }
 
   const currentTurn = room.current_turn;
+  const phase = room.phase;
+  const timeLeft = room.turn_end_at && room.status === 'active' ? rawTimeLeft : 0;
   const proVotes = room.spectator_pro_votes || 0;
   const conVotes = room.spectator_con_votes || 0;
   const totalVotes = proVotes + conVotes;
@@ -405,67 +439,104 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
   return (
     <div className="w-full max-w-7xl mx-auto px-3 md:px-6 py-3 md:py-6 h-[calc(100dvh-73px)] bg-gray-50 dark:bg-black font-sans flex flex-col relative overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 py-2 md:py-3 flex-shrink-0 mb-3 md:mb-4 bg-white dark:bg-zinc-900 px-3 sm:px-4 rounded-2xl border border-gray-200 dark:border-zinc-800 shadow-sm">
-        <div className="flex items-center gap-2 min-w-0">
-          <Link href="/debate/spectate" aria-label="返回旁觀列表" className="text-gray-500 hover:text-primary transition-colors flex items-center justify-center min-w-[44px] min-h-[44px] -ml-2 flex-shrink-0">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
-          </Link>
-          <span className="text-xs font-bold bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-gray-400 px-2.5 py-1 rounded-full hidden sm:inline-block truncate max-w-[140px] md:max-w-[220px]">
-            {room.custom_topic_title || `議題 #${id}`}
-          </span>
-          <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold flex-shrink-0 ${
-            room.status === 'active'
-              ? 'bg-success/10 text-success'
-              : 'bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-gray-400'
-          }`}>
-            <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
-            <span className="hidden sm:inline">{statusLabel}</span>
-          </span>
-          {room?.judge_result && (
-            <button
-              onClick={() => setIsJudgeModalOpen(true)}
-              className="px-3 min-h-[36px] sm:min-h-[40px] rounded-full text-xs font-bold bg-primary text-white hover:bg-primary/90 transition-colors shrink-0"
-            >
-              裁判結果
-            </button>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 sm:gap-3 text-sm min-w-0 max-w-full flex-1 sm:flex-initial justify-end">
-          <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'pro' ? 'bg-primary/10 pr-2.5 sm:pr-4' : ''}`}>
-            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-primary flex items-center justify-center text-white dark:text-slate-950 text-xs font-black flex-shrink-0">
-               {room?.pro_avatar_type === 'google' && room?.pro_avatar_url ? (
-                 <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
-               ) : room?.pro_avatar_type === 'character' || room?.pro_avatar_type === 'emoji' ? (
-                 <span className="text-white dark:text-slate-950 text-xs">{room.pro_avatar_value}</span>
-               ) : room?.pro_avatar_url && room?.pro_avatar_type === 'default' ? (
-                 <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
-               ) : (
-                 <>{room?.pro_username ? room.pro_username.charAt(0).toUpperCase() : '正'}</>
-               )}
-            </div>
-            <span className={`font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none ${currentTurn === 'pro' ? 'text-primary' : ''}`}>{room?.pro_username || '正方'}</span>
-            {currentTurn === 'pro' && (
-              <svg className="w-4 h-4 text-primary animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+      <div className="flex flex-col gap-2 py-2 md:py-3 flex-shrink-0 mb-3 md:mb-4 bg-white dark:bg-zinc-900 px-3 sm:px-4 rounded-2xl border border-gray-200 dark:border-zinc-800 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Link href="/debate/spectate" aria-label="返回旁觀列表" className="text-gray-500 hover:text-primary transition-colors flex items-center justify-center min-w-[44px] min-h-[44px] -ml-2 flex-shrink-0">
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+            </Link>
+            <span className="text-xs font-bold bg-gray-100 dark:bg-zinc-800 text-gray-500 dark:text-gray-400 px-2.5 py-1 rounded-full hidden sm:inline-block truncate max-w-[140px] md:max-w-[220px]">
+              {room.custom_topic_title || `議題 #${id}`}
+            </span>
+            <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold flex-shrink-0 ${
+              room.status === 'active'
+                ? 'bg-success/10 text-success'
+                : 'bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-gray-400'
+            }`}>
+              <svg className={`w-3 h-3 ${room.status === 'active' ? 'animate-pulse' : ''}`} fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clipRule="evenodd" /></svg>
+              <span className="hidden sm:inline">{statusLabel}</span>
+            </span>
+            {room?.judge_result && (
+              <button
+                onClick={() => setIsJudgeModalOpen(true)}
+                className="px-3 min-h-[36px] sm:min-h-[40px] rounded-full text-xs font-bold bg-primary text-white hover:bg-primary/90 transition-colors shrink-0"
+              >
+                裁判結果
+              </button>
             )}
           </div>
-          <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase tracking-widest hidden sm:inline px-1 shrink-0">VS</span>
-          <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase sm:hidden px-0.5 shrink-0">vs</span>
-          <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'con' ? 'bg-gray-100 dark:bg-zinc-800 pr-2.5 sm:pr-4' : ''}`}>
-            <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-gray-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
-               {room?.con_avatar_type === 'google' && room?.con_avatar_url ? (
-                 <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
-               ) : room?.con_avatar_type === 'character' || room?.con_avatar_type === 'emoji' ? (
-                 <span className="text-white text-xs">{room.con_avatar_value}</span>
-               ) : room?.con_avatar_url && room?.con_avatar_type === 'default' ? (
-                 <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
-               ) : (
-                 <>{room?.con_username ? room.con_username.charAt(0).toUpperCase() : '反'}</>
-               )}
+          <div className="flex items-center gap-1.5 sm:gap-3 text-sm min-w-0 max-w-full flex-1 sm:flex-initial justify-end">
+            <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'pro' ? 'bg-primary/10 pr-2.5 sm:pr-4' : ''}`}>
+              <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-primary flex items-center justify-center text-white dark:text-slate-950 text-xs font-black flex-shrink-0">
+                 {room?.pro_avatar_type === 'google' && room?.pro_avatar_url ? (
+                   <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
+                 ) : room?.pro_avatar_type === 'character' || room?.pro_avatar_type === 'emoji' ? (
+                   <span className="text-white dark:text-slate-950 text-xs">{room.pro_avatar_value}</span>
+                 ) : room?.pro_avatar_url && room?.pro_avatar_type === 'default' ? (
+                   <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
+                 ) : (
+                   <>{room?.pro_username ? room.pro_username.charAt(0).toUpperCase() : '正'}</>
+                 )}
+              </div>
+              <span className={`font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none ${currentTurn === 'pro' ? 'text-primary' : ''}`}>{room?.pro_username || '正方'}</span>
+              {currentTurn === 'pro' && (
+                <svg className="w-4 h-4 text-primary animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+              )}
             </div>
-            <span className="font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none">{room?.con_username || '反方'}</span>
-            {currentTurn === 'con' && (
-              <svg className="w-4 h-4 text-gray-600 dark:text-gray-400 animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
-            )}
+            <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase tracking-widest hidden sm:inline px-1 shrink-0">VS</span>
+            <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase sm:hidden px-0.5 shrink-0">vs</span>
+            <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'con' ? 'bg-gray-100 dark:bg-zinc-800 pr-2.5 sm:pr-4' : ''}`}>
+              <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-gray-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
+                 {room?.con_avatar_type === 'google' && room?.con_avatar_url ? (
+                   <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
+                 ) : room?.con_avatar_type === 'character' || room?.con_avatar_type === 'emoji' ? (
+                   <span className="text-white text-xs">{room.con_avatar_value}</span>
+                 ) : room?.con_avatar_url && room?.con_avatar_type === 'default' ? (
+                   <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
+                 ) : (
+                   <>{room?.con_username ? room.con_username.charAt(0).toUpperCase() : '反'}</>
+                 )}
+              </div>
+              <span className="font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none">{room?.con_username || '反方'}</span>
+              {currentTurn === 'con' && (
+                <svg className="w-4 h-4 text-gray-600 dark:text-gray-400 animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Phase Indicator & Read-only Turn Countdown */}
+        <div className="pt-2 border-t border-gray-100 dark:border-zinc-800 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-3 overflow-x-auto">
+            <div className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-colors border whitespace-nowrap shrink-0 ${phase === 'opening' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-gray-400 dark:text-gray-500 border-transparent'}`}>
+              <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              申論
+            </div>
+            <svg className="w-3.5 h-3.5 text-gray-300 dark:text-zinc-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+            <div className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-colors border whitespace-nowrap shrink-0 ${phase === 'cross_exam' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-gray-400 dark:text-gray-500 border-transparent'}`}>
+              <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
+              質詢
+            </div>
+            <svg className="w-3.5 h-3.5 text-gray-300 dark:text-zinc-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+            <div className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-colors border whitespace-nowrap shrink-0 ${phase === 'closing' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-transparent text-gray-400 dark:text-gray-500 border-transparent'}`}>
+              <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
+              結論
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto shrink-0">
+            <span className="text-xs font-bold text-gray-500 dark:text-gray-400 whitespace-nowrap">
+              {room.status === 'active'
+                ? currentTurn === 'pro'
+                  ? '正方回合'
+                  : currentTurn === 'con'
+                  ? '反方回合'
+                  : '進行中'
+                : statusLabel}
+            </span>
+            <span className="text-xs sm:text-sm font-mono font-bold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">
+              {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
+            </span>
           </div>
         </div>
       </div>
@@ -494,7 +565,7 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
             </div>
           ))}
         </div>
-        {(room.status === 'completed' || room.status === 'judging') && !room.judge_result && (
+        {(room.status === 'completed' || room.status === 'finished' || room.status === 'judging') && !room.judge_result && (
           <div className="mx-3.5 md:mx-6 mb-3 px-4 py-2.5 rounded-xl bg-primary/5 border border-primary/20 flex items-center justify-center gap-2 text-xs md:text-sm font-bold text-primary">
             <span className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" />
             等待 AI 裁判評分中...

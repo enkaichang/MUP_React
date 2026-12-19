@@ -109,6 +109,49 @@ export async function roomIdToInviteCode(roomId: string): Promise<string> {
   return `${c.substring(0,3)}-${c.substring(3,6)}-${c.substring(6,9)}`;
 }
 
+function isMissingColumnError(
+  error: { code?: string | null; message?: string | null; details?: string | null } | null | undefined,
+  columnName?: string
+): boolean {
+  if (!error) return false;
+  const code = error.code || '';
+  const msg = `${error.message || ''} ${error.details || ''}`.toLowerCase();
+  const isMissingCol =
+    code === '42703' ||
+    code === 'PGRST204' ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache');
+  if (!isMissingCol) return false;
+  if (columnName) {
+    return msg.includes(columnName.toLowerCase());
+  }
+  return true;
+}
+
+const INVITE_RATE_LIMIT_MAX = 15;
+const INVITE_RATE_LIMIT_WINDOW_MS = 60_000;
+const inviteRateLimitMap = new Map<string, number[]>();
+
+function checkInviteRateLimit(userId: string): boolean {
+  const now = Date.now();
+  const cutoff = now - INVITE_RATE_LIMIT_WINDOW_MS;
+  const recent = (inviteRateLimitMap.get(userId) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= INVITE_RATE_LIMIT_MAX) {
+    inviteRateLimitMap.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  inviteRateLimitMap.set(userId, recent);
+  if (inviteRateLimitMap.size > 1000) {
+    for (const [key, list] of inviteRateLimitMap.entries()) {
+      if (list.every((ts) => ts <= cutoff)) {
+        inviteRateLimitMap.delete(key);
+      }
+    }
+  }
+  return true;
+}
+
 // 1. Create a Custom Debate Room
 export async function createDebateRoom(
   title: string,
@@ -124,6 +167,7 @@ export async function createDebateRoom(
 
   const roomId = crypto.randomUUID();
   const topicId = `custom_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const inviteCode = await roomIdToInviteCode(roomId);
 
   const roomData = {
     id: roomId,
@@ -138,23 +182,32 @@ export async function createDebateRoom(
     phase: 'opening',
     winner: null,
     visibility,
+    invite_code: inviteCode,
   };
 
-  const { data, error } = await supabase.from('debate_rooms').insert(roomData).select().single();
+  let { data, error } = await supabase.from('debate_rooms').insert(roomData).select().single();
+  if (error && isMissingColumnError(error, 'invite_code')) {
+    const { invite_code: _omitted, ...fallbackRoomData } = roomData;
+    void _omitted;
+    ({ data, error } = await supabase.from('debate_rooms').insert(fallbackRoomData).select().single());
+  }
   if (error) {
     console.error('createDebateRoom error:', error);
     return { error: '建立房間失敗，請稍後再試' };
   }
 
   revalidatePath('/debate');
-  return { success: true, room: data as DebateRoomData };
+  const createdRoom = { ...(data as DebateRoomData), invite_code: (data as DebateRoomData).invite_code || inviteCode };
+  return { success: true, room: createdRoom };
 }
 
 // 2. Join Matchmaking Queue (Simplified matching logic)
-export async function joinMatchmakingQueue(stance: 'pro' | 'con') {
+export async function joinMatchmakingQueue(
+  stance: 'pro' | 'con'
+): Promise<{ matched: boolean; roomId: string; error?: undefined } | { error: string; matched?: undefined; roomId?: undefined }> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: 'Not authenticated' };
+  if (!user) return { error: '請先登入' };
   if (stance !== 'pro' && stance !== 'con') return { error: '無效的立場' };
 
   const targetColumn = stance === 'pro' ? 'pro_user_id' : 'con_user_id';
@@ -217,7 +270,7 @@ export async function joinMatchmakingQueue(stance: 'pro' | 'con') {
         return { error: '配對成功但初始化訊息失敗，請重新整理' };
       }
 
-      return { matched: true, roomId: claimedRoom.id };
+      return { matched: true, roomId: claimedRoom.id as string };
     }
   }
 
@@ -386,17 +439,44 @@ export async function cancelDebateRoom(roomId: string) {
 export async function getRoomByInviteCode(code: string) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: 'Not authenticated' };
+  if (!user) return { error: '請先登入' };
 
-  const normalizedCode = code.trim().toUpperCase();
+  if (!checkInviteRateLimit(user.id)) {
+    return { error: '查詢過於頻繁，請於 1 分鐘後再試' };
+  }
+
+  const normalizedCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
+  if (!normalizedCode) return { error: '請輸入邀請碼' };
+
   const supabaseAdmin = createAdminClient();
-  
-  // Since invite_code is a hash of the room ID and not stored in the DB,
-  // we have to fetch waiting/active rooms and find the match.
-  const { data: rooms, error } = await supabaseAdmin
+
+  const { data: indexedRoom, error: indexedError } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('id, status, visibility, custom_topic_title')
+    .eq('invite_code', normalizedCode)
+    .in('status', ['waiting', 'active'])
+    .limit(1)
+    .maybeSingle();
+
+  if (!indexedError && indexedRoom) {
+    return { success: true, room: indexedRoom };
+  }
+
+  let legacyQuery = supabaseAdmin
     .from('debate_rooms')
     .select('id, status, visibility, custom_topic_title')
     .in('status', ['waiting', 'active']);
+
+  if (!indexedError) {
+    legacyQuery = legacyQuery.is('invite_code', null);
+  } else if (!isMissingColumnError(indexedError, 'invite_code')) {
+    console.error('getRoomByInviteCode indexed query error:', indexedError);
+    return { error: '找不到該房間' };
+  }
+
+  const { data: rooms, error } = await legacyQuery
+    .order('created_at', { ascending: false })
+    .limit(200);
 
   if (error || !rooms) return { error: '找不到該房間' };
 
@@ -408,6 +488,62 @@ export async function getRoomByInviteCode(code: string) {
   }
 
   return { error: '找不到該房間或房間已結束' };
+}
+
+export async function getPrivateRoomJoinInfo(
+  roomId: string,
+  inviteCode: string
+): Promise<{ openStance: 'pro' | 'con' | null; status?: string; error?: string }> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { openStance: null, error: '請先登入' };
+
+  if (!checkInviteRateLimit(user.id)) {
+    return { openStance: null, error: '查詢過於頻繁，請於 1 分鐘後再試' };
+  }
+
+  if (!roomId || typeof roomId !== 'string') {
+    return { openStance: null, error: '無效的房間 ID' };
+  }
+
+  const normalizedInput = typeof inviteCode === 'string' ? inviteCode.trim().toUpperCase() : '';
+  if (!normalizedInput) {
+    return { openStance: null, error: '請輸入邀請碼' };
+  }
+
+  const supabaseAdmin = createAdminClient();
+  let { data: room, error: roomError } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('id, status, pro_user_id, con_user_id, invite_code')
+    .eq('id', roomId)
+    .maybeSingle();
+
+  if (roomError && isMissingColumnError(roomError, 'invite_code')) {
+    const fallbackRes = await supabaseAdmin
+      .from('debate_rooms')
+      .select('id, status, pro_user_id, con_user_id')
+      .eq('id', roomId)
+      .maybeSingle();
+    room = fallbackRes.data ? { ...fallbackRes.data, invite_code: null } : null;
+    roomError = fallbackRes.error;
+  }
+
+  if (roomError || !room) {
+    return { openStance: null, error: '找不到該房間' };
+  }
+
+  const expectedCode = await roomIdToInviteCode(room.id);
+  const storedCode = typeof room.invite_code === 'string' ? room.invite_code.trim().toUpperCase() : '';
+  if (normalizedInput !== expectedCode && (!storedCode || normalizedInput !== storedCode)) {
+    return { openStance: null, error: '邀請碼錯誤或無效' };
+  }
+
+  if (room.status !== 'waiting') {
+    return { openStance: null, status: room.status, error: '該房間已開始或結束' };
+  }
+
+  const openStance: 'pro' | 'con' | null = !room.pro_user_id ? 'pro' : !room.con_user_id ? 'con' : null;
+  return { openStance, status: room.status };
 }
 
 // Get Room Data
@@ -564,12 +700,55 @@ export async function getMessages(roomId: string): Promise<{ messages: DebateMes
   return { messages: (data || []) as DebateMessageData[] };
 }
 
+function applySystemMessageTransition(
+  content: string,
+  state: {
+    currentPhase: 'opening' | 'cross_exam' | 'closing';
+    openingProDone: boolean;
+    openingConDone: boolean;
+    crossQuestioner: 'pro' | 'con';
+  }
+): void {
+  if (state.currentPhase === 'opening') {
+    if (content.includes('正方已結束')) state.openingProDone = true;
+    if (content.includes('反方已結束')) state.openingConDone = true;
+    if (content.includes('質詢') || (state.openingProDone && state.openingConDone)) {
+      state.currentPhase = 'cross_exam';
+      state.crossQuestioner = 'pro';
+    }
+  } else if (state.currentPhase === 'cross_exam') {
+    if (
+      content.includes('換反方質詢') ||
+      content.includes('反方質詢') ||
+      content.includes('正方已結束質詢') ||
+      content.includes('正方未在時限內提出質詢') ||
+      (content.includes('已結束') && !content.includes('結論') && state.crossQuestioner === 'pro')
+    ) {
+      state.crossQuestioner = 'con';
+    } else if (
+      content.includes('結論') ||
+      content.includes('反方已結束質詢') ||
+      content.includes('反方未在時限內提出質詢') ||
+      (content.includes('已結束') && state.crossQuestioner === 'con')
+    ) {
+      state.currentPhase = 'closing';
+    }
+  }
+}
+
 // Helper to parse message badges (port from Python)
 async function parseMessageBadges(messages: DebateMessageData[]) {
-  let currentPhase = 'opening';
-  let openingProDone = false;
-  let openingConDone = false;
-  let crossQuestioner = 'pro';
+  const state: {
+    currentPhase: 'opening' | 'cross_exam' | 'closing';
+    openingProDone: boolean;
+    openingConDone: boolean;
+    crossQuestioner: 'pro' | 'con';
+  } = {
+    currentPhase: 'opening',
+    openingProDone: false,
+    openingConDone: false,
+    crossQuestioner: 'pro',
+  };
   let proQCount = 0;
   let conACount = 0;
   let conQCount = 0;
@@ -580,52 +759,39 @@ async function parseMessageBadges(messages: DebateMessageData[]) {
     const content = msg.content || '';
 
     if (role === 'system') {
-      if (currentPhase === 'opening') {
-        if (content.includes('正方已結束')) openingProDone = true;
-        if (content.includes('反方已結束')) openingConDone = true;
-        if (content.includes('質詢') || (openingProDone && openingConDone)) {
-          currentPhase = 'cross_exam';
-          crossQuestioner = 'pro';
-        }
-      } else if (currentPhase === 'cross_exam') {
-        if (content.includes('反方質詢') || content.includes('正方已結束質詢') || (content.includes('已結束') && crossQuestioner === 'pro')) {
-          crossQuestioner = 'con';
-        } else if (content.includes('結論') || content.includes('反方已結束質詢') || (content.includes('已結束') && crossQuestioner === 'con')) {
-          currentPhase = 'closing';
-        }
-      }
+      applySystemMessageTransition(content, state);
       continue;
     }
 
-    if (currentPhase === 'opening') {
+    if (state.currentPhase === 'opening') {
       if (role === 'pro') {
-        if (!openingProDone) {
-          openingProDone = true;
+        if (!state.openingProDone) {
+          state.openingProDone = true;
         } else {
-          currentPhase = 'cross_exam';
-          crossQuestioner = 'pro';
+          state.currentPhase = 'cross_exam';
+          state.crossQuestioner = 'pro';
         }
       } else if (role === 'con') {
-        if (!openingConDone) {
-          openingConDone = true;
+        if (!state.openingConDone) {
+          state.openingConDone = true;
         } else {
-          currentPhase = 'cross_exam';
+          state.currentPhase = 'cross_exam';
         }
       }
-      if (openingProDone && openingConDone && currentPhase === 'opening') {
-        currentPhase = 'cross_exam';
-        crossQuestioner = 'pro';
+      if (state.openingProDone && state.openingConDone && state.currentPhase === 'opening') {
+        state.currentPhase = 'cross_exam';
+        state.crossQuestioner = 'pro';
       }
       continue;
     }
 
-    if (currentPhase === 'cross_exam') {
-      if (crossQuestioner === 'pro') {
+    if (state.currentPhase === 'cross_exam') {
+      if (state.crossQuestioner === 'pro') {
         if (role === 'pro') {
           proQCount++;
         } else if (role === 'con') {
           if (proQCount === 0) {
-            crossQuestioner = 'con';
+            state.crossQuestioner = 'con';
             conQCount++;
           } else {
             conACount++;
@@ -636,11 +802,11 @@ async function parseMessageBadges(messages: DebateMessageData[]) {
           conQCount++;
         } else if (role === 'pro') {
           if (conQCount === 0) {
-            currentPhase = 'closing';
+            state.currentPhase = 'closing';
           } else {
             proACount++;
             if (proACount >= 10) {
-              currentPhase = 'closing';
+              state.currentPhase = 'closing';
             }
           }
         }
@@ -654,8 +820,8 @@ async function parseMessageBadges(messages: DebateMessageData[]) {
     con_a_count: conACount,
     con_q_count: conQCount,
     pro_a_count: proACount,
-    cross_questioner: crossQuestioner,
-    current_phase: currentPhase
+    cross_questioner: state.crossQuestioner,
+    current_phase: state.currentPhase
   };
 }
 
@@ -694,58 +860,85 @@ async function advanceTurn(
   const currentPhase = room.phase;
   let newTurn: 'pro' | 'con' | null = null;
   let newPhase = currentPhase;
+  let newQuestioner: 'pro' | 'con' | null = null;
   let systemMsgToInsert: string | null = null;
 
   if (currentPhase === 'opening') {
     if (currentRole === 'pro') {
       newPhase = 'opening';
       newTurn = 'con';
+      newQuestioner = null;
     } else {
       newPhase = 'cross_exam';
       newTurn = 'pro';
+      newQuestioner = 'pro';
       systemMsgToInsert = '申論階段結束，進入質詢階段。請正方進行質詢。';
     }
   } else if (currentPhase === 'cross_exam') {
-    const questioner = counts.cross_questioner;
-    
+    const roomQuestioner = (room as DebateRoomData).questioner;
+    const questioner: 'pro' | 'con' =
+      roomQuestioner === 'pro' || roomQuestioner === 'con'
+        ? roomQuestioner
+        : (counts.cross_questioner === 'con' ? 'con' : 'pro');
+    const isTimeout = Boolean(options?.timeoutMessage);
+
     if (questioner === 'pro') {
-      if (isEndTurn && currentRole === 'pro') {
+      if (isTimeout && currentRole === 'pro' && counts.pro_q_count === 0) {
         newTurn = 'con';
         newPhase = 'cross_exam';
+        newQuestioner = 'con';
+        systemMsgToInsert = '正方未在時限內提出質詢，換反方質詢。';
+      } else if (isEndTurn && currentRole === 'pro') {
+        newTurn = 'con';
+        newPhase = 'cross_exam';
+        newQuestioner = 'con';
         systemMsgToInsert = '正方已結束質詢，換反方質詢。';
       } else if (currentRole === 'pro') {
         newTurn = 'con';
         newPhase = 'cross_exam';
+        newQuestioner = 'pro';
       } else {
         if (counts.pro_q_count >= 10) {
           newTurn = 'con';
           newPhase = 'cross_exam';
+          newQuestioner = 'con';
           systemMsgToInsert = '正方已結束質詢，換反方質詢。';
         } else {
           newTurn = 'pro';
           newPhase = 'cross_exam';
+          newQuestioner = 'pro';
         }
       }
     } else {
-      if (isEndTurn && currentRole === 'con') {
+      if (isTimeout && currentRole === 'con' && counts.con_q_count === 0) {
         newTurn = 'pro';
         newPhase = 'closing';
+        newQuestioner = null;
+        systemMsgToInsert = '反方未在時限內提出質詢，進入結論階段。請正方進行結論。';
+      } else if (isEndTurn && currentRole === 'con') {
+        newTurn = 'pro';
+        newPhase = 'closing';
+        newQuestioner = null;
         systemMsgToInsert = '反方已結束質詢，進入結論階段。請正方進行結論。';
       } else if (currentRole === 'con') {
         newTurn = 'pro';
         newPhase = 'cross_exam';
+        newQuestioner = 'con';
       } else {
         if (counts.con_q_count >= 10) {
           newTurn = 'pro';
           newPhase = 'closing';
+          newQuestioner = null;
           systemMsgToInsert = '反方已結束質詢，進入結論階段。請正方進行結論。';
         } else {
           newTurn = 'con';
           newPhase = 'cross_exam';
+          newQuestioner = 'con';
         }
       }
     }
   } else if (currentPhase === 'closing') {
+    newQuestioner = null;
     if (currentRole === 'pro') {
       newPhase = 'closing';
       newTurn = 'con';
@@ -759,6 +952,7 @@ async function advanceTurn(
   const updates: Record<string, string | null> = {
     current_turn: newTurn,
     phase: newPhase,
+    questioner: newQuestioner,
   };
   
   if (newTurn === null) {
@@ -768,25 +962,36 @@ async function advanceTurn(
     updates.turn_end_at = new Date(Date.now() + 210000).toISOString();
   }
 
-  let updateQuery = supabaseAdmin
-    .from('debate_rooms')
-    .update(updates)
-    .eq('id', roomId)
-    .eq('status', 'active')
-    .eq('current_turn', currentRole)
-    .eq('phase', currentPhase);
+  const runAdvanceUpdate = async (includeQuestioner: boolean) => {
+    const payload = includeQuestioner
+      ? updates
+      : (({ questioner: _q, ...rest }) => {
+          void _q;
+          return rest;
+        })(updates);
+    let updateQuery = supabaseAdmin
+      .from('debate_rooms')
+      .update(payload)
+      .eq('id', roomId)
+      .eq('status', 'active')
+      .eq('current_turn', currentRole)
+      .eq('phase', currentPhase);
 
-  if (options?.expectedTurnEndAt !== undefined) {
-    if (options.expectedTurnEndAt === null) {
-      updateQuery = updateQuery.is('turn_end_at', null);
-    } else {
-      updateQuery = updateQuery.eq('turn_end_at', options.expectedTurnEndAt);
+    if (options?.expectedTurnEndAt !== undefined) {
+      if (options.expectedTurnEndAt === null) {
+        updateQuery = updateQuery.is('turn_end_at', null);
+      } else {
+        updateQuery = updateQuery.eq('turn_end_at', options.expectedTurnEndAt);
+      }
     }
-  }
 
-  const { data: updatedRoom, error: updateError } = await updateQuery
-    .select('id')
-    .maybeSingle();
+    return updateQuery.select('id').maybeSingle();
+  };
+
+  let { data: updatedRoom, error: updateError } = await runAdvanceUpdate(true);
+  if (updateError && isMissingColumnError(updateError, 'questioner')) {
+    ({ data: updatedRoom, error: updateError } = await runAdvanceUpdate(false));
+  }
 
   if (updateError) {
     console.error('advanceTurn room update error:', updateError);
@@ -909,7 +1114,11 @@ export async function endTurn(roomId: string, currentTurn: 'pro' | 'con', curren
   const { data: messages } = await supabase.from('debate_messages').select('*').eq('room_id', roomId).order('id', { ascending: true });
   const counts = await parseMessageBadges((messages || []) as DebateMessageData[]);
   
-  const questioner = counts.cross_questioner;
+  const roomQuestioner = (room as DebateRoomData).questioner;
+  const questioner =
+    roomQuestioner === 'pro' || roomQuestioner === 'con'
+      ? roomQuestioner
+      : counts.cross_questioner;
   if (currentTurn !== questioner) {
     return { error: '答辯方無法主動跳過回答，必須回應提問或等待限時結束' };
   }
@@ -1111,6 +1320,36 @@ export async function getWaitingRooms(): Promise<{ rooms: DebateRoomData[]; erro
   return { rooms: (data || []) as DebateRoomData[] };
 }
 
+// Get Current User's Waiting Rooms (public + private)
+export async function getMyWaitingRooms(): Promise<{ rooms: DebateRoomData[]; error?: string }> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { rooms: [] };
+  if (/[,()]/.test(user.id)) return { rooms: [], error: '無效的使用者 ID' };
+
+  const supabaseAdmin = createAdminClient();
+  const { data, error } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('*')
+    .eq('status', 'waiting')
+    .or(`pro_user_id.eq.${user.id},con_user_id.eq.${user.id}`)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('getMyWaitingRooms error:', error);
+    return { rooms: [], error: '無法取得我的等待中房間列表' };
+  }
+
+  const rooms = await Promise.all(
+    ((data || []) as DebateRoomData[]).map(async (room) => ({
+      ...room,
+      invite_code: await roomIdToInviteCode(room.id),
+    }))
+  );
+
+  return { rooms };
+}
+
 export interface LeaderboardEntry {
   user_id: string;
   username: string;
@@ -1228,10 +1467,102 @@ const JUDGE_SYSTEM_PROMPT = `你是一位專業的辯論評審。你將收到一
   "reasoning": "詳細的評審理由..."
 }`;
 
-function _phaseForIndex(idx: number): string {
-    if (idx <= 2) return "申論";
-    if (idx <= 6) return "質詢";
-    return "結論";
+const PHASE_LABELS: Record<'opening' | 'cross_exam' | 'closing', string> = {
+    opening: '申論',
+    cross_exam: '質詢',
+    closing: '結論',
+};
+
+function _annotateTranscriptMessages(messages: DebateMessageData[]): Map<number, { order: number; phaseLabel: string }> {
+    const annotations = new Map<number, { order: number; phaseLabel: string }>();
+    const state: {
+        currentPhase: 'opening' | 'cross_exam' | 'closing';
+        openingProDone: boolean;
+        openingConDone: boolean;
+        crossQuestioner: 'pro' | 'con';
+    } = {
+        currentPhase: 'opening',
+        openingProDone: false,
+        openingConDone: false,
+        crossQuestioner: 'pro',
+    };
+    let proQCount = 0;
+    let conQCount = 0;
+    let proACount = 0;
+    let order = 0;
+
+    messages.forEach((msg, index) => {
+        const role = msg.role;
+        const content = msg.content || '';
+
+        if (role === 'system') {
+            applySystemMessageTransition(content, state);
+            return;
+        }
+
+        if (role !== 'pro' && role !== 'con') return;
+
+        let msgPhase: 'opening' | 'cross_exam' | 'closing' = state.currentPhase;
+
+        if (state.currentPhase === 'opening') {
+            if (role === 'pro') {
+                if (!state.openingProDone) {
+                    state.openingProDone = true;
+                    msgPhase = 'opening';
+                } else {
+                    state.currentPhase = 'cross_exam';
+                    state.crossQuestioner = 'pro';
+                    msgPhase = 'cross_exam';
+                }
+            } else {
+                if (!state.openingConDone) {
+                    state.openingConDone = true;
+                    msgPhase = 'opening';
+                } else {
+                    state.currentPhase = 'cross_exam';
+                    msgPhase = 'cross_exam';
+                }
+            }
+            if (state.openingProDone && state.openingConDone && state.currentPhase === 'opening') {
+                state.currentPhase = 'cross_exam';
+                state.crossQuestioner = 'pro';
+            }
+        } else if (state.currentPhase === 'cross_exam') {
+            if (state.crossQuestioner === 'pro') {
+                if (role === 'pro') {
+                    proQCount++;
+                } else if (proQCount === 0) {
+                    state.crossQuestioner = 'con';
+                    conQCount++;
+                }
+                msgPhase = 'cross_exam';
+            } else {
+                if (role === 'con') {
+                    conQCount++;
+                    msgPhase = 'cross_exam';
+                } else if (conQCount === 0) {
+                    state.currentPhase = 'closing';
+                    msgPhase = 'closing';
+                } else {
+                    proACount++;
+                    msgPhase = 'cross_exam';
+                    if (proACount >= 10) {
+                        state.currentPhase = 'closing';
+                    }
+                }
+            }
+        } else {
+            msgPhase = 'closing';
+        }
+
+        order += 1;
+        annotations.set(index, {
+            order,
+            phaseLabel: PHASE_LABELS[msgPhase],
+        });
+    });
+
+    return annotations;
 }
 
 function _sanitizeTranscriptText(text: string): string {
@@ -1261,28 +1592,29 @@ function _buildPrompt(room: DebateRoomData, messages: DebateMessageData[], spect
     }
     voterParts.push("（觀眾投票僅供參考，請勿因此偏頗）\n");
 
-    const proMsgs = messages.filter(m => m.role === 'pro');
-    const conMsgs = messages.filter(m => m.role === 'con');
+    const annotations = _annotateTranscriptMessages(messages);
+    const proEntries = messages
+        .map((m, index) => ({ m, meta: annotations.get(index) }))
+        .filter((entry): entry is { m: DebateMessageData; meta: { order: number; phaseLabel: string } } => entry.m.role === 'pro' && Boolean(entry.meta));
+    const conEntries = messages
+        .map((m, index) => ({ m, meta: annotations.get(index) }))
+        .filter((entry): entry is { m: DebateMessageData; meta: { order: number; phaseLabel: string } } => entry.m.role === 'con' && Boolean(entry.meta));
 
-    if (proMsgs.length > 0) {
+    if (proEntries.length > 0) {
         parts.push("\n## 正方論點（贊成）\n");
-        proMsgs.forEach((m) => {
-            const idx = messages.indexOf(m) + 1;
-            const phaseLabel = _phaseForIndex(idx);
+        proEntries.forEach(({ m, meta }) => {
             let content = _sanitizeTranscriptText(m.content || "");
             if (content.length > 2000) content = content.substring(0, 2000) + "...(過長省略)";
-            parts.push(`${idx}. [${phaseLabel}] ${content}\n`);
+            parts.push(`${meta.order}. [${meta.phaseLabel}] ${content}\n`);
         });
     }
 
-    if (conMsgs.length > 0) {
+    if (conEntries.length > 0) {
         parts.push("\n## 反方論點（反對）\n");
-        conMsgs.forEach((m) => {
-            const idx = messages.indexOf(m) + 1;
-            const phaseLabel = _phaseForIndex(idx);
+        conEntries.forEach(({ m, meta }) => {
             let content = _sanitizeTranscriptText(m.content || "");
             if (content.length > 2000) content = content.substring(0, 2000) + "...(過長省略)";
-            parts.push(`${idx}. [${phaseLabel}] ${content}\n`);
+            parts.push(`${meta.order}. [${meta.phaseLabel}] ${content}\n`);
         });
     }
 
@@ -1469,13 +1801,27 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
         }
 
         // DB-level atomic claim: completed/finished -> judging
-        const { data: claimedRoom, error: claimError } = await supabaseAdmin
+        let hasJudgingStartedAtColumn = true;
+        const judgingStartedAt = new Date().toISOString();
+
+        let { data: claimedRoom, error: claimError } = await supabaseAdmin
             .from('debate_rooms')
-            .update({ status: 'judging' })
+            .update({ status: 'judging', judging_started_at: judgingStartedAt })
             .eq('id', roomId)
             .in('status', ['completed', 'finished'])
             .select('id, status')
             .maybeSingle();
+
+        if (claimError && isMissingColumnError(claimError, 'judging_started_at')) {
+            hasJudgingStartedAtColumn = false;
+            ({ data: claimedRoom, error: claimError } = await supabaseAdmin
+                .from('debate_rooms')
+                .update({ status: 'judging' })
+                .eq('id', roomId)
+                .in('status', ['completed', 'finished'])
+                .select('id, status')
+                .maybeSingle());
+        }
 
         if (claimError) {
             console.error('judgeDebate claim error:', claimError);
@@ -1483,10 +1829,22 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
         }
 
         if (!claimedRoom) {
-            const [{ data: latestJudgmentData }, { data: latestRoom }] = await Promise.all([
+            const [{ data: latestJudgmentData }, latestRoomRes] = await Promise.all([
                 supabaseAdmin.from('debate_judgments').select('*').eq('room_id', roomId).maybeSingle(),
-                supabaseAdmin.from('debate_rooms').select('status').eq('id', roomId).maybeSingle(),
+                hasJudgingStartedAtColumn
+                    ? supabaseAdmin.from('debate_rooms').select('status, judging_started_at').eq('id', roomId).maybeSingle()
+                    : supabaseAdmin.from('debate_rooms').select('status').eq('id', roomId).maybeSingle(),
             ]);
+            let latestRoom = latestRoomRes.data as { status?: string; judging_started_at?: string | null } | null;
+            if (latestRoomRes.error && hasJudgingStartedAtColumn && isMissingColumnError(latestRoomRes.error, 'judging_started_at')) {
+                hasJudgingStartedAtColumn = false;
+                const fallbackLatest = await supabaseAdmin
+                    .from('debate_rooms')
+                    .select('status')
+                    .eq('id', roomId)
+                    .maybeSingle();
+                latestRoom = fallbackLatest.data as { status?: string } | null;
+            }
             const latestJudgment = latestJudgmentData as DebateJudgmentRow | null;
             if (latestJudgment?.winner) {
                 if (latestRoom?.status !== 'judged') {
@@ -1496,18 +1854,47 @@ export async function judgeDebate(roomId: string): Promise<JudgeDebateResponse> 
                 return _formatJudgmentResponse(latestJudgment);
             }
             if (latestRoom?.status === 'judging') {
-                return waitForInProgressJudgment();
+                const startedAtMs = latestRoom.judging_started_at ? Date.parse(latestRoom.judging_started_at) : NaN;
+                const staleCutoffMs = Date.now() - 90_000;
+                if (hasJudgingStartedAtColumn && Number.isFinite(startedAtMs) && startedAtMs < staleCutoffMs) {
+                    const staleCutoffIso = new Date(staleCutoffMs).toISOString();
+                    const { data: reclaimedRoom, error: reclaimError } = await supabaseAdmin
+                        .from('debate_rooms')
+                        .update({ status: 'judging', judging_started_at: new Date().toISOString() })
+                        .eq('id', roomId)
+                        .eq('status', 'judging')
+                        .lt('judging_started_at', staleCutoffIso)
+                        .select('id, status')
+                        .maybeSingle();
+                    if (!reclaimError && reclaimedRoom) {
+                        claimedRoom = reclaimedRoom;
+                    }
+                }
+                if (!claimedRoom) {
+                    return waitForInProgressJudgment();
+                }
+            } else {
+                return { error: '無法開始評分，請重新整理後再試' };
             }
-            return { error: '無法開始評分，請重新整理後再試' };
         }
 
         let finalized = false;
         const revertToCompleted = async () => {
-            const { error: revertError } = await supabaseAdmin
+            const payload = hasJudgingStartedAtColumn
+                ? { status: 'completed', judging_started_at: null }
+                : { status: 'completed' };
+            let { error: revertError } = await supabaseAdmin
                 .from('debate_rooms')
-                .update({ status: 'completed' })
+                .update(payload)
                 .eq('id', roomId)
                 .eq('status', 'judging');
+            if (revertError && hasJudgingStartedAtColumn && isMissingColumnError(revertError, 'judging_started_at')) {
+                ({ error: revertError } = await supabaseAdmin
+                    .from('debate_rooms')
+                    .update({ status: 'completed' })
+                    .eq('id', roomId)
+                    .eq('status', 'judging'));
+            }
             if (revertError) {
                 console.error('Failed to revert debate_rooms status to completed:', revertError);
             }
@@ -1873,12 +2260,16 @@ export async function getUserDebateHistory(userId: string): Promise<UserDebateMa
     const { data: { user: viewer } } = await supabase.auth.getUser();
     const isSelf = Boolean(viewer && viewer.id === userId);
 
+    const allowedStatuses = isSelf
+      ? ['waiting', 'active', 'completed', 'judging', 'judged', 'finished']
+      : ['active', 'completed', 'judging', 'judged', 'finished'];
+
     const supabaseAdmin = createAdminClient();
     let query = supabaseAdmin
       .from('debate_rooms')
       .select('id, topic_id, custom_topic_title, pro_user_id, con_user_id, status, winner, visibility, created_at')
       .or(`pro_user_id.eq.${userId},con_user_id.eq.${userId}`)
-      .in('status', ['active', 'completed', 'judging', 'judged', 'finished']);
+      .in('status', allowedStatuses);
 
     if (!isSelf) {
       query = query.eq('visibility', 'public');
@@ -1942,6 +2333,8 @@ export async function getUserDebateHistory(userId: string): Promise<UserDebateMa
       let result: UserDebateMatch['result'] = 'pending';
       if (r.status === 'active') {
         result = 'active';
+      } else if (r.status === 'waiting') {
+        result = 'pending';
       } else if (normalizedWinner === 'tie') {
         result = 'draw';
       } else if (normalizedWinner === userStance) {
