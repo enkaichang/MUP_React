@@ -40,6 +40,53 @@ type ExtendedRoomData = DebateRoomData & {
   server_now?: string;
 };
 
+function SpectateAvatar({
+  stance,
+  username,
+  avatarUrl,
+  avatarType,
+  avatarValue,
+}: {
+  stance: 'pro' | 'con';
+  username?: string;
+  avatarUrl?: string;
+  avatarType?: string;
+  avatarValue?: string;
+}) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const trimmedValue = avatarValue?.trim() || '';
+  const showGlyph = (avatarType === 'character' || avatarType === 'emoji') && Boolean(trimmedValue);
+  const showImage = !showGlyph && Boolean(avatarUrl) && failedUrl !== avatarUrl;
+  const fallbackChar = stance === 'pro' ? '正' : '反';
+  const initial = username?.trim()
+    ? Array.from(username.trim())[0]?.toUpperCase() || fallbackChar
+    : fallbackChar;
+
+  const containerBg =
+    stance === 'pro'
+      ? 'bg-primary text-white dark:text-slate-950'
+      : 'bg-gray-600 text-white';
+
+  return (
+    <div className={`w-6 h-6 md:w-8 md:h-8 rounded-full ${containerBg} flex items-center justify-center text-xs font-black flex-shrink-0 overflow-hidden`}>
+      {showImage ? (
+        <img
+          src={avatarUrl}
+          alt={stance === 'pro' ? 'Pro Avatar' : 'Con Avatar'}
+          referrerPolicy="no-referrer"
+          loading="eager"
+          onError={() => setFailedUrl(avatarUrl || null)}
+          className="w-full h-full rounded-full object-cover"
+        />
+      ) : showGlyph ? (
+        <span className="text-xs">{trimmedValue}</span>
+      ) : (
+        <>{initial}</>
+      )}
+    </div>
+  );
+}
+
 export default function DebateSpectateRoomPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [room, setRoom] = useState<ExtendedRoomData | null>(null);
@@ -468,17 +515,13 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
           </div>
           <div className="flex items-center gap-1.5 sm:gap-3 text-sm min-w-0 max-w-full flex-1 sm:flex-initial justify-end">
             <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'pro' ? 'bg-primary/10 pr-2.5 sm:pr-4' : ''}`}>
-              <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-primary flex items-center justify-center text-white dark:text-slate-950 text-xs font-black flex-shrink-0">
-                 {room?.pro_avatar_type === 'google' && room?.pro_avatar_url ? (
-                   <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
-                 ) : room?.pro_avatar_type === 'character' || room?.pro_avatar_type === 'emoji' ? (
-                   <span className="text-white dark:text-slate-950 text-xs">{room.pro_avatar_value}</span>
-                 ) : room?.pro_avatar_url && room?.pro_avatar_type === 'default' ? (
-                   <img src={room.pro_avatar_url} alt="Pro Avatar" className="w-full h-full rounded-full object-cover" />
-                 ) : (
-                   <>{room?.pro_username ? room.pro_username.charAt(0).toUpperCase() : '正'}</>
-                 )}
-              </div>
+              <SpectateAvatar
+                stance="pro"
+                username={room?.pro_username}
+                avatarUrl={room?.pro_avatar_url}
+                avatarType={room?.pro_avatar_type}
+                avatarValue={room?.pro_avatar_value}
+              />
               <span className={`font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none ${currentTurn === 'pro' ? 'text-primary' : ''}`}>{room?.pro_username || '正方'}</span>
               {currentTurn === 'pro' && (
                 <svg className="w-4 h-4 text-primary animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
@@ -487,17 +530,13 @@ export default function DebateSpectateRoomPage({ params }: { params: Promise<{ i
             <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase tracking-widest hidden sm:inline px-1 shrink-0">VS</span>
             <span className="text-gray-300 dark:text-zinc-700 text-xs font-black uppercase sm:hidden px-0.5 shrink-0">vs</span>
             <div className={`flex items-center gap-1.5 min-w-0 p-1 sm:p-1.5 rounded-full transition-colors ${currentTurn === 'con' ? 'bg-gray-100 dark:bg-zinc-800 pr-2.5 sm:pr-4' : ''}`}>
-              <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-gray-600 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
-                 {room?.con_avatar_type === 'google' && room?.con_avatar_url ? (
-                   <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
-                 ) : room?.con_avatar_type === 'character' || room?.con_avatar_type === 'emoji' ? (
-                   <span className="text-white text-xs">{room.con_avatar_value}</span>
-                 ) : room?.con_avatar_url && room?.con_avatar_type === 'default' ? (
-                   <img src={room.con_avatar_url} alt="Con Avatar" className="w-full h-full rounded-full object-cover" />
-                 ) : (
-                   <>{room?.con_username ? room.con_username.charAt(0).toUpperCase() : '反'}</>
-                 )}
-              </div>
+              <SpectateAvatar
+                stance="con"
+                username={room?.con_username}
+                avatarUrl={room?.con_avatar_url}
+                avatarType={room?.con_avatar_type}
+                avatarValue={room?.con_avatar_value}
+              />
               <span className="font-bold text-gray-900 dark:text-white text-xs sm:text-sm md:text-base truncate max-w-[72px] sm:max-w-[140px] md:max-w-none">{room?.con_username || '反方'}</span>
               {currentTurn === 'con' && (
                 <svg className="w-4 h-4 text-gray-600 dark:text-gray-400 animate-pulse hidden sm:block shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>

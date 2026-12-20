@@ -156,9 +156,15 @@ export async function getUserAvatarMetadata(userId: string) {
       ? sanitizedUrl
       : undefined
 
+  const rawAvatarType = user.user_metadata?.avatar_type
+  const avatarType =
+    typeof rawAvatarType === 'string' && ALLOWED_AVATAR_TYPES.has(rawAvatarType)
+      ? rawAvatarType
+      : 'default'
+
   return {
-    avatar_type: user.user_metadata?.avatar_type,
-    avatar_value: user.user_metadata?.avatar_value,
+    avatar_type: avatarType,
+    avatar_value: typeof user.user_metadata?.avatar_value === 'string' ? user.user_metadata.avatar_value : '',
     avatar_url: safeAvatarUrl
   }
 }

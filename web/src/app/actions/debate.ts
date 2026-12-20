@@ -128,6 +128,21 @@ function isMissingColumnError(
   return true;
 }
 
+function resolvePublicUserName(
+  user?: { display_name?: string | null; username?: string | null } | null
+): string | undefined {
+  if (!user) return undefined;
+  const displayName = typeof user.display_name === 'string' ? user.display_name.trim() : '';
+  if (displayName && !displayName.includes('@')) return displayName;
+
+  const username = typeof user.username === 'string' ? user.username.trim() : '';
+  if (username && !username.includes('@')) return username;
+
+  const fallback = displayName || username;
+  if (!fallback) return undefined;
+  return fallback.includes('@') ? fallback.split('@')[0]?.trim() || undefined : fallback;
+}
+
 const INVITE_RATE_LIMIT_MAX = 15;
 const INVITE_RATE_LIMIT_WINDOW_MS = 60_000;
 const inviteRateLimitMap = new Map<string, number[]>();
@@ -356,7 +371,7 @@ export async function joinRoom(roomId: string, stance: 'pro' | 'con', inviteCode
         .select('username, display_name')
         .eq('user_id', user.id)
         .maybeSingle();
-      const actorName = joinerProfile?.display_name || joinerProfile?.username || '對手';
+      const actorName = resolvePublicUserName(joinerProfile) || '對手';
       await createNotification({
         userId: creatorId,
         actorUserId: user.id,
@@ -600,8 +615,8 @@ export async function getRoom(roomId: string): Promise<{
 
   const [usersRes, avatarsRes, judgmentRes, userVoteRes] = await Promise.all([
     userIds.length > 0
-      ? supabaseAdmin.from('users').select('user_id, username').in('user_id', userIds)
-      : Promise.resolve({ data: [] as Array<{ user_id: string; username: string }> }),
+      ? supabaseAdmin.from('users').select('user_id, username, display_name').in('user_id', userIds)
+      : Promise.resolve({ data: [] as Array<{ user_id: string; username: string | null; display_name: string | null }> }),
     fetchAvatarsPromise,
     supabaseAdmin.from('debate_judgments').select('*').eq('room_id', roomId).maybeSingle(),
     user
@@ -616,8 +631,9 @@ export async function getRoom(roomId: string): Promise<{
 
   if (usersRes.data) {
     for (const u of usersRes.data) {
-      if (u.user_id === room.pro_user_id) room.pro_username = u.username;
-      if (u.user_id === room.con_user_id) room.con_username = u.username;
+      const resolvedName = resolvePublicUserName(u);
+      if (u.user_id === room.pro_user_id) room.pro_username = resolvedName;
+      if (u.user_id === room.con_user_id) room.con_username = resolvedName;
     }
   }
 
@@ -1278,12 +1294,13 @@ export async function getActivePublicRooms(): Promise<{
   if (userIds.length > 0) {
     const { data: usersData, error: usersError } = await supabaseAdmin
       .from('users')
-      .select('user_id, username')
+      .select('user_id, username, display_name')
       .in('user_id', userIds);
 
     if (!usersError && usersData) {
-      for (const u of usersData as Array<{ user_id: string; username: string }>) {
-        usersMap.set(u.user_id, u.username);
+      for (const u of usersData as Array<{ user_id: string; username: string | null; display_name: string | null }>) {
+        const resolvedName = resolvePublicUserName(u);
+        if (resolvedName) usersMap.set(u.user_id, resolvedName);
       }
     }
   }
@@ -2311,12 +2328,13 @@ export async function getUserDebateHistory(userId: string): Promise<UserDebateMa
     if (opponentIds.length > 0) {
       const { data: usersData, error: usersError } = await supabaseAdmin
         .from('users')
-        .select('user_id, username')
+        .select('user_id, username, display_name')
         .in('user_id', opponentIds);
 
       if (!usersError && usersData) {
-        for (const u of usersData as Array<{ user_id: string; username: string }>) {
-          usersMap.set(u.user_id, u.username);
+        for (const u of usersData as Array<{ user_id: string; username: string | null; display_name: string | null }>) {
+          const resolvedName = resolvePublicUserName(u);
+          if (resolvedName) usersMap.set(u.user_id, resolvedName);
         }
       }
     }
