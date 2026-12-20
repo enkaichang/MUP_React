@@ -125,7 +125,11 @@ export default function DebatePage() {
   const [stance, setStance] = useState<'pro'|'con'>('pro');
   const [visibility, setVisibility] = useState<'public'|'private'>('public');
   const [isCreating, setIsCreating] = useState(false);
+  const [isNavigating, setIsNavigating] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const isCreatingRoomRef = useRef(false);
+  const isNavigatingRef = useRef(false);
+  const navFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Join modal state
   const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
@@ -138,9 +142,19 @@ export default function DebatePage() {
     setIsModalOpen(true);
   };
   const closeCreateModal = () => {
+    if (isCreating || isNavigating) return;
     setIsModalOpen(false);
     setErrorMsg('');
   };
+
+  useEffect(() => {
+    return () => {
+      if (navFallbackTimerRef.current) {
+        clearTimeout(navFallbackTimerRef.current);
+        navFallbackTimerRef.current = null;
+      }
+    };
+  }, []);
   const openJoinModal = () => {
     setJoinErrorMsg('');
     setIsJoinModalOpen(true);
@@ -239,6 +253,7 @@ export default function DebatePage() {
     let cancelled = false;
 
     async function refreshWaitingRooms() {
+      if (isCreatingRoomRef.current || isNavigatingRef.current) return;
       const reqId = ++roomsRequestIdRef.current;
       const [roomsSettled, myRoomsSettled] = await Promise.allSettled([
         getWaitingRooms(),
@@ -269,7 +284,7 @@ export default function DebatePage() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'debate_rooms' },
         () => {
-          if (cancelled) return;
+          if (cancelled || isCreatingRoomRef.current || isNavigatingRef.current) return;
           void refreshWaitingRooms();
         }
       )
@@ -286,20 +301,40 @@ export default function DebatePage() {
       setErrorMsg('請輸入辯論主題');
       return;
     }
-    if (isCreating) return;
+    if (isCreating || isNavigating || isCreatingRoomRef.current || isNavigatingRef.current) return;
+    isCreatingRoomRef.current = true;
     setIsCreating(true);
     setErrorMsg('');
     try {
       const res = await createDebateRoom(title, desc, stance, visibility);
-      if (res.error) {
+      if (res?.error) {
+        isCreatingRoomRef.current = false;
+        setIsCreating(false);
         setErrorMsg(res.error);
-      } else if (res.room) {
-        router.push(`/debate/${res.room.id}`);
+      } else if (res?.room?.id) {
+        isNavigatingRef.current = true;
+        setIsNavigating(true);
+        const targetUrl = `/debate/${res.room.id}`;
+        router.push(targetUrl);
+        if (navFallbackTimerRef.current) {
+          clearTimeout(navFallbackTimerRef.current);
+        }
+        navFallbackTimerRef.current = setTimeout(() => {
+          if (window.location.pathname !== targetUrl) {
+            window.location.assign(targetUrl);
+          }
+        }, 1000);
+      } else {
+        isCreatingRoomRef.current = false;
+        setIsCreating(false);
+        setErrorMsg('建立辯論失敗，請稍後再試');
       }
     } catch {
-      setErrorMsg('建立辯論失敗，請稍後再試');
-    } finally {
+      isCreatingRoomRef.current = false;
+      isNavigatingRef.current = false;
       setIsCreating(false);
+      setIsNavigating(false);
+      setErrorMsg('建立辯論失敗，請稍後再試');
     }
   };
 
@@ -891,10 +926,15 @@ export default function DebatePage() {
 
               <button 
                 onClick={handleCreateRoom}
-                disabled={isCreating}
+                disabled={isCreating || isNavigating}
                 className="w-full py-4 bg-primary text-white dark:text-slate-950 rounded-full font-bold text-lg hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
               >
-                {isCreating ? (
+                {isNavigating ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    進入房間中...
+                  </>
+                ) : isCreating ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
                     建立中...

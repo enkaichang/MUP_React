@@ -14,6 +14,7 @@ import {
   joinRoom,
   cancelDebateRoom,
   claimTurnTimeout,
+  extendTurnTime,
   getPrivateRoomJoinInfo,
   type DebateRoomData,
   type DebateMessageData,
@@ -178,6 +179,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const [isCancelling, setIsCancelling] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isEndingTurn, setIsEndingTurn] = useState(false);
+  const [isExtendingTurn, setIsExtendingTurn] = useState(false);
   const [isSoundEnabled, setIsSoundEnabled] = useState(false);
   const [isTopicExpanded, setIsTopicExpanded] = useState(false);
   const isSoundEnabledRef = useRef(false);
@@ -404,6 +406,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
                     status: raw.status ?? prev.status,
                     current_turn: raw.current_turn !== undefined ? raw.current_turn : prev.current_turn,
                     turn_end_at: raw.turn_end_at !== undefined ? raw.turn_end_at : prev.turn_end_at,
+                    pro_overtime_used: raw.pro_overtime_used !== undefined ? raw.pro_overtime_used : prev.pro_overtime_used,
+                    con_overtime_used: raw.con_overtime_used !== undefined ? raw.con_overtime_used : prev.con_overtime_used,
                     phase: raw.phase !== undefined ? raw.phase : prev.phase,
                     winner: raw.winner !== undefined ? raw.winner : prev.winner,
                     pro_user_id: raw.pro_user_id !== undefined ? raw.pro_user_id : prev.pro_user_id,
@@ -556,7 +560,7 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       if (remaining === 0 && (myRole === 'pro' || myRole === 'con') && !timeoutTriggered) {
         timeoutTriggered = true;
         claimTurnTimeout(id)
-          .then(async (res) => {
+          .then(async () => {
             if (cancelled) return;
             const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
             if (cancelled) return;
@@ -567,8 +571,8 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
               setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
             }
             const stillSameExpiredTurn =
-              roomRes.room?.status === 'active' && roomRes.room?.turn_end_at === turnEndAt;
-            if ((res?.error || stillSameExpiredTurn) && retryCount < 5) {
+              !roomRes.room || (roomRes.room.status === 'active' && roomRes.room.turn_end_at === turnEndAt);
+            if (stillSameExpiredTurn && retryCount < 5) {
               retryCount += 1;
               retryTimer = setTimeout(() => {
                 if (!cancelled) {
@@ -660,6 +664,29 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
       alert('結束回合失敗，請稍後再試');
     } finally {
       setIsEndingTurn(false);
+    }
+  };
+
+  const handleExtendTurn = async () => {
+    if (myRole === 'spectator' || room?.current_turn !== myRole) return;
+    if (isExtendingTurn) return;
+    const used = myRole === 'pro' ? (room?.pro_overtime_used ?? 0) : (room?.con_overtime_used ?? 0);
+    if (used >= 2) return;
+
+    setIsExtendingTurn(true);
+    try {
+      const res = await extendTurnTime(id);
+      const [roomRes, msgRes] = await Promise.all([getRoom(id), getMessages(id)]);
+      if (!isMountedRef.current || activeRoomIdRef.current !== id) return;
+      if (roomRes.room) applyRoomData(roomRes.room as ExtendedRoomData);
+      if (msgRes.messages) setMessages((prev) => mergeMessages(prev.filter((m) => m.room_id === id), msgRes.messages));
+      if ('error' in res && res.error && !('conflict' in res && res.conflict)) {
+        alert(res.error);
+      }
+    } catch {
+      alert('加時失敗，請稍後再試');
+    } finally {
+      setIsExtendingTurn(false);
     }
   };
 
@@ -1083,6 +1110,10 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
   const proVotes = room.spectator_pro_votes || 0;
   const conVotes = room.spectator_con_votes || 0;
   const totalVotes = proVotes + conVotes;
+  const MAX_OVERTIME_CHANCES = 2;
+  const proOvertimeLeft = Math.max(0, MAX_OVERTIME_CHANCES - (room.pro_overtime_used ?? 0));
+  const conOvertimeLeft = Math.max(0, MAX_OVERTIME_CHANCES - (room.con_overtime_used ?? 0));
+  const myOvertimeLeft = myRole === 'pro' ? proOvertimeLeft : myRole === 'con' ? conOvertimeLeft : 0;
   const timerPercent = Math.min(100, Math.max(0, (timeLeft / 210) * 100));
   const formattedTimeLeft = `${Math.floor(timeLeft / 60)}:${(timeLeft % 60).toString().padStart(2, '0')}`;
   const statusLabel =
@@ -1172,8 +1203,76 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
     </div>
   );
 
+  const showRightActionBarOnDesktop =
+    room.status === 'cancelled' ||
+    room.status === 'waiting' ||
+    (room.status === 'active' && myRole !== 'spectator');
+
+  const judgeActionBlock =
+    isJudging || isPendingJudge ? (
+      judgeError && !isJudging ? (
+        <div className="bg-error/10 border border-error/25 rounded-2xl p-4 shadow-sm space-y-3">
+          <p className="text-sm font-bold text-error">{judgeError}</p>
+          {isParticipant && (
+            <button
+              onClick={() => handleJudge()}
+              className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-3 rounded-full text-sm transition-all shadow-sm"
+            >
+              重新評分
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-4 shadow-sm">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+              <span className="text-sm font-bold text-foreground">
+                {isJudging ? 'AI 裁判評分中...' : '等待 AI 裁判評分結果...'}
+              </span>
+            </div>
+            {isJudging && (
+              <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
+            )}
+          </div>
+          {isJudging && (
+            <>
+              <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden mb-2">
+                <div
+                  className="h-full bg-primary rounded-full transition-all duration-150 ease-linear"
+                  style={{ width: `${judgeProgress}%` }}
+                ></div>
+              </div>
+              <div className="text-xs font-medium text-muted-foreground">
+                {judgeProgress < 30 && "正在整理雙方申論、質詢與結論紀錄..."}
+                {judgeProgress >= 30 && judgeProgress < 70 && "AI 裁判正進行多面向嚴謹評比..."}
+                {judgeProgress >= 70 && judgeProgress < 95 && "計算最終得分與撰寫評審講評中..."}
+                {judgeProgress >= 95 && "評分完成！即將顯示結果..."}
+              </div>
+            </>
+          )}
+          {!isJudging && isParticipant && (room.status === 'completed' || room.status === 'finished') && (
+            <button
+              onClick={() => handleJudge()}
+              className="mt-3 w-full bg-primary hover:bg-primary/90 text-white font-bold py-2.5 rounded-full text-xs transition-all"
+            >
+              重新評分
+            </button>
+          )}
+        </div>
+      )
+    ) : room.status === 'judged' || Boolean(room.judge_result) ? (
+      <button
+        onClick={() => setIsJudgeModalOpen(true)}
+        className="w-full bg-primary hover:bg-primary/90 text-white font-bold min-h-[44px] py-3 rounded-full text-sm transition-all shadow-md flex items-center justify-center gap-2"
+      >
+        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+        查看 AI 裁判結果
+      </button>
+    ) : null;
+
   return (
-    <div className="flex flex-col w-full max-w-5xl mx-auto px-3 sm:px-6 py-3 md:py-5 gap-3 h-[calc(100dvh-73px)] font-sans">
+    <div className="flex flex-col w-full max-w-[96rem] mx-auto px-3 sm:px-6 xl:px-10 py-2.5 lg:py-4 gap-2.5 lg:gap-3 h-[calc(100dvh-73px)] min-h-[640px] lg:min-h-[560px] font-sans">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
         <Link href="/debate" className="text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-2 text-sm font-bold tracking-widest uppercase min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-[38px] px-2 -ml-2">
@@ -1224,493 +1323,500 @@ export default function DebateRoomPage({ params }: { params: Promise<{ id: strin
         </div>
       </div>
 
-      {/* Scoreboard */}
-      <div className="shrink-0 bg-background dark:bg-[#111111] rounded-2xl md:rounded-[2rem] border border-gray-200 dark:border-gray-800 shadow-sm p-4 md:p-6 space-y-4">
-        {/* Topic */}
-        <div className="text-center space-y-1.5">
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase border shrink-0 ${
-                room.status === 'active'
-                  ? 'bg-primary/10 text-primary border-primary/20'
-                  : room.status === 'cancelled'
-                  ? 'bg-error/10 text-error border-error/25'
-                  : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'
-              }`}
-            >
-              {room.status === 'active' && (
-                <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-              )}
-              {statusLabel}
-            </span>
-            <span className="bg-muted text-muted-foreground border border-gray-200 dark:border-gray-800 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase shrink-0">
-              {room.visibility === 'private' ? '私人房間' : '公開房間'}
-            </span>
-          </div>
-          <h1 className="text-xl md:text-3xl font-bold font-display text-center text-foreground leading-snug break-words">
-            {room.custom_topic_title || room.title}
-          </h1>
-          {topicDescription && (
-            <div className="space-y-1">
-              <p className={`text-xs md:text-sm text-muted-foreground max-w-3xl mx-auto leading-relaxed ${isTopicExpanded ? '' : 'line-clamp-2'}`}>
-                {topicDescription}
-              </p>
-              <button
-                type="button"
-                onClick={() => setIsTopicExpanded((prev) => !prev)}
-                className="text-xs font-bold text-primary hover:underline"
-              >
-                {isTopicExpanded ? '收合' : '展開說明'}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Matchup Row: Pro | Center Status/Timer | Con */}
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 md:gap-6">
-          {/* Pro (Always Left) */}
-          <div
-            className={`flex items-center gap-2.5 md:gap-3 min-w-0 p-2 rounded-2xl transition-all ${
-              room.status === 'active' && currentTurn === 'pro'
-                ? 'ring-2 ring-primary bg-primary/5'
-                : 'ring-2 ring-transparent'
-            }`}
-          >
-            <DebaterAvatar
-              stance="pro"
-              size="sm"
-              username={room.pro_username}
-              avatarUrl={room.pro_avatar_url}
-              avatarType={room.pro_avatar_type}
-              avatarValue={room.pro_avatar_value}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <p className="font-bold text-sm md:text-base text-foreground truncate">
-                  {room.pro_username || '等待加入'}
-                </p>
-                {myRole === 'pro' && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold shrink-0">
-                    你
-                  </span>
-                )}
-              </div>
-              {room.status === 'waiting' && !room.pro_user_id && myRole === 'spectator' ? (
-                <button
-                  onClick={() => handleJoin('pro')}
-                  disabled={isJoining}
-                  className="mt-1 px-3 py-1 bg-primary text-white text-xs font-bold rounded-full hover:bg-primary/90 transition-colors disabled:opacity-50"
-                >
-                  {isJoining ? '加入中...' : '加入正方'}
-                </button>
-              ) : (
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-medium text-muted-foreground">正方 · 贊成</span>
-                  {room.status === 'active' && currentTurn === 'pro' && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary animate-pulse">
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                      發言中
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Center Column */}
-          <div className="text-center min-w-[96px] shrink-0">
-            {room.status === 'active' ? (
-              <div className="space-y-0.5">
-                <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  {phaseLabel}
-                </div>
-                <div
-                  className={`text-3xl md:text-5xl font-mono font-bold tabular-nums leading-none ${
-                    timeLeft <= 30 ? 'text-error' : 'text-primary'
+      {/* Main Arena Grid */}
+      <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 gap-2.5 lg:gap-5 xl:gap-6">
+        {/* Stage & Scoreboard (Top on < lg, Left on lg+) */}
+        <aside className="shrink-0 lg:col-span-5 xl:col-span-4 lg:min-h-0 lg:overflow-y-auto custom-scrollbar">
+          <div className="bg-background dark:bg-[#111111] rounded-2xl lg:rounded-[2rem] border border-gray-200 dark:border-gray-800 shadow-sm p-3 sm:p-4 lg:p-5 xl:p-6 space-y-2.5 sm:space-y-3 lg:space-y-4">
+            {/* Topic */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-1.5 sm:gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase border shrink-0 ${
+                    room.status === 'active'
+                      ? 'bg-primary/10 text-primary border-primary/20'
+                      : room.status === 'cancelled'
+                      ? 'bg-error/10 text-error border-error/25'
+                      : 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'
                   }`}
                 >
-                  {formattedTimeLeft}
-                </div>
-                <div className="text-[10px] md:text-xs font-bold text-muted-foreground">
-                  {currentTurn === 'pro' ? '← 正方發言' : '反方發言 →'}
-                </div>
-              </div>
-            ) : room.status === 'waiting' ? (
-              <div className="space-y-0.5">
-                <div className="text-2xl md:text-3xl font-display font-bold text-muted-foreground tracking-widest">
-                  VS
-                </div>
-                <div className="text-[10px] md:text-xs font-bold text-muted-foreground">
-                  等待對手加入
-                </div>
-              </div>
-            ) : isJudging || isPendingJudge ? (
-              <div className="flex flex-col items-center gap-1">
-                <span className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                <span className="text-xs font-bold text-primary whitespace-nowrap">
-                  {isJudging ? `AI 評分中 ${Math.round(judgeProgress)}%` : 'AI 評分中'}
+                  {room.status === 'active' && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                  )}
+                  {statusLabel}
+                </span>
+                <span className="bg-muted text-muted-foreground border border-gray-200 dark:border-gray-800 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest uppercase shrink-0">
+                  {room.visibility === 'private' ? '私人房間' : '公開房間'}
                 </span>
               </div>
-            ) : room.status === 'judged' || Boolean(room.judge_result) ? (
-              <div className="text-sm md:text-base font-bold text-primary whitespace-nowrap">
-                {resolvedWinner === 'pro' ? '正方獲勝' : resolvedWinner === 'con' ? '反方獲勝' : '平手'}
-              </div>
-            ) : room.status === 'cancelled' ? (
-              <div className="text-sm md:text-base font-bold text-error whitespace-nowrap">
-                已取消
-              </div>
-            ) : (
-              <div className="text-sm md:text-base font-bold text-muted-foreground whitespace-nowrap">
-                辯論結束
-              </div>
-            )}
-          </div>
-
-          {/* Con (Always Right) */}
-          <div
-            className={`flex flex-row-reverse text-right items-center gap-2.5 md:gap-3 min-w-0 p-2 rounded-2xl transition-all ${
-              room.status === 'active' && currentTurn === 'con'
-                ? 'ring-2 ring-primary bg-primary/5'
-                : 'ring-2 ring-transparent'
-            }`}
-          >
-            <DebaterAvatar
-              stance="con"
-              size="sm"
-              username={room.con_username}
-              avatarUrl={room.con_avatar_url}
-              avatarType={room.con_avatar_type}
-              avatarValue={room.con_avatar_value}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-row-reverse items-center gap-1.5 min-w-0">
-                <p className="font-bold text-sm md:text-base text-foreground truncate">
-                  {room.con_username || '等待加入'}
-                </p>
-                {myRole === 'con' && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold shrink-0">
-                    你
-                  </span>
-                )}
-              </div>
-              {room.status === 'waiting' && !room.con_user_id && myRole === 'spectator' ? (
-                <button
-                  onClick={() => handleJoin('con')}
-                  disabled={isJoining}
-                  className="mt-1 px-3 py-1 bg-gray-600 hover:bg-gray-700 text-white text-xs font-bold rounded-full transition-colors disabled:opacity-50"
-                >
-                  {isJoining ? '加入中...' : '加入反方'}
-                </button>
-              ) : (
-                <div className="flex flex-row-reverse items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] font-medium text-muted-foreground">反方 · 反對</span>
-                  {room.status === 'active' && currentTurn === 'con' && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary animate-pulse">
-                      發言中
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    </span>
-                  )}
+              <h1 className="text-lg sm:text-xl lg:text-2xl font-bold font-display text-center lg:text-left text-foreground leading-snug break-words">
+                {room.custom_topic_title || room.title}
+              </h1>
+              {topicDescription && (
+                <div className="space-y-1">
+                  <p className={`text-xs lg:text-sm text-muted-foreground leading-relaxed text-center lg:text-left ${isTopicExpanded ? 'max-h-28 overflow-y-auto lg:max-h-none' : 'line-clamp-1 lg:line-clamp-3'}`}>
+                    {topicDescription}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setIsTopicExpanded((prev) => !prev)}
+                    className="text-xs font-bold text-primary hover:underline block mx-auto lg:mx-0"
+                  >
+                    {isTopicExpanded ? '收合' : '展開說明'}
+                  </button>
                 </div>
               )}
             </div>
-          </div>
-        </div>
 
-        {/* Thin Timer Bar (active only) */}
-        {room.status === 'active' && (
-          <div className="w-full h-1 bg-muted rounded-full overflow-hidden">
-            <div
-              className="h-full bg-primary rounded-full transition-all duration-1000 linear"
-              style={{ width: `${timerPercent}%` }}
-            />
-          </div>
-        )}
-
-        {/* Phase Stepper + Rule Hint */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-3 border-t border-gray-200 dark:border-gray-800">
-          <div className="flex items-center gap-1.5 md:gap-2.5 overflow-x-auto">
-            {[
-              { key: 'opening', num: '01', label: '申論' },
-              { key: 'cross_exam', num: '02', label: '質詢' },
-              { key: 'closing', num: '03', label: '結論' },
-            ].map((step, idx) => {
-              const isCompleted = isDebateEnded || currentPhaseIdx > idx;
-              const isActive = !isDebateEnded && room.status === 'active' && currentPhaseIdx === idx;
-              return (
-                <div key={step.key} className="flex items-center gap-1.5 md:gap-2.5 shrink-0">
-                  {idx > 0 && (
-                    <svg className="w-3.5 h-3.5 text-gray-300 dark:text-gray-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                    </svg>
-                  )}
-                  <div
-                    className={`flex items-center gap-1.5 px-2.5 py-1 md:px-3.5 md:py-1 rounded-full text-xs font-bold transition-colors border whitespace-nowrap ${
-                      isActive
-                        ? 'bg-primary/10 text-primary border-primary/25'
-                        : isCompleted
-                        ? 'bg-muted/60 text-foreground border-gray-200 dark:border-gray-800'
-                        : 'bg-transparent text-muted-foreground border-transparent'
-                    }`}
-                  >
-                    <span className="font-mono text-[10px] opacity-75">{step.num}</span>
-                    <span>{step.label}</span>
-                    {isCompleted && (
-                      <svg className="w-3.5 h-3.5 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                      </svg>
+            {/* Matchup & Timer Responsive Grid */}
+            <div className="grid grid-cols-[1fr_auto_1fr] lg:grid-cols-2 items-center lg:items-stretch gap-1.5 sm:gap-3 lg:gap-2.5">
+              {/* Pro Card */}
+              <div
+                className={`order-1 lg:order-2 flex items-center gap-2 sm:gap-2.5 min-w-0 p-1.5 sm:p-2 lg:p-3 rounded-2xl transition-all border ${
+                  room.status === 'active' && currentTurn === 'pro'
+                    ? 'border-primary/40 ring-2 ring-primary bg-primary/5'
+                    : 'border-transparent lg:border-gray-200/80 lg:dark:border-gray-800 lg:bg-muted/20 ring-2 ring-transparent'
+                }`}
+              >
+                <DebaterAvatar
+                  stance="pro"
+                  size="sm"
+                  username={room.pro_username}
+                  avatarUrl={room.pro_avatar_url}
+                  avatarType={room.pro_avatar_type}
+                  avatarValue={room.pro_avatar_value}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <p className="font-bold text-sm md:text-base text-foreground truncate">
+                      {room.pro_username || '等待加入'}
+                    </p>
+                    {myRole === 'pro' && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold shrink-0">
+                        你
+                      </span>
                     )}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-xs font-medium text-muted-foreground shrink-0">
-            {phaseHint}
-          </p>
-        </div>
-
-        {/* Audience Tug Bar */}
-        <div className="flex items-center gap-2 text-xs">
-          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest shrink-0">觀眾風向</span>
-          <span className="text-[10px] font-bold text-primary whitespace-nowrap shrink-0">正方 {proVotes}</span>
-          <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden flex">
-            <div className="h-full bg-primary transition-all duration-500" style={{ width: `${proPercent}%` }} />
-            <div className="h-full bg-gray-400 transition-all duration-500" style={{ width: `${100 - proPercent}%` }} />
-          </div>
-          <span className="text-[10px] font-bold text-muted-foreground whitespace-nowrap shrink-0">{conVotes} 反方</span>
-        </div>
-      </div>
-
-      {/* Chat Card */}
-      <div
-        ref={chatContainerRef}
-        className="flex-1 min-h-0 overflow-y-auto bg-background dark:bg-[#111111] rounded-2xl md:rounded-[2rem] border border-gray-200 dark:border-gray-800 shadow-sm p-3.5 sm:p-6 space-y-4 custom-scrollbar"
-      >
-        {messages.length === 0 ? (
-          <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-center px-4 py-10">
-            <p className="text-sm font-bold text-foreground">尚無辯論發言紀錄</p>
-            <p className="text-xs text-muted-foreground mt-1.5 max-w-sm">
-              {room.status === 'waiting'
-                ? '等待正反雙方就定位後，即可開始申論交鋒。'
-                : room.status === 'cancelled'
-                ? '此辯論房間已取消。'
-                : '輪到發言的一方可於下方輸入論點並送出。'}
-            </p>
-          </div>
-        ) : (
-          messages.map((msg) => {
-            if (msg.role === 'system') {
-              return (
-                <div key={msg.id} className="flex flex-col items-center">
-                  <div className="bg-muted border border-gray-200 dark:border-gray-800 text-muted-foreground text-[10px] tracking-widest uppercase font-bold px-4 sm:px-6 py-2 rounded-full text-center break-words max-w-full">
-                    {msg.content}
-                  </div>
-                </div>
-              );
-            }
-            const role = msg.role === 'pro' ? 'pro' : 'con';
-            const side = sideOf(role);
-            const username = role === 'pro' ? room.pro_username : room.con_username;
-            const label = `${role === 'pro' ? '正方' : '反方'}${username ? ` · ${username}` : ''}${role === myRole ? ' (你)' : ''}`;
-            return (
-              <div key={msg.id} className={`flex flex-col ${side === 'right' ? 'items-end' : 'items-start'}`}>
-                <div className={`max-w-[85%] md:max-w-[75%] flex flex-col ${side === 'right' ? 'items-end' : 'items-start'}`}>
-                  <span className="text-[10px] uppercase tracking-widest font-bold text-muted-foreground mb-1.5 px-2">
-                    {label}
-                  </span>
-                  <div
-                    className={`px-4 py-3 md:px-6 md:py-4 text-sm md:text-base leading-relaxed shadow-sm break-words ${
-                      role === 'pro'
-                        ? 'bg-primary text-white'
-                        : 'bg-muted text-foreground border border-gray-200 dark:border-gray-800'
-                    } ${side === 'right' ? 'rounded-3xl rounded-tr-sm' : 'rounded-3xl rounded-tl-sm'}`}
-                  >
-                    {msg.content}
-                  </div>
+                  {room.status === 'waiting' && !room.pro_user_id && myRole === 'spectator' ? (
+                    <button
+                      onClick={() => handleJoin('pro')}
+                      disabled={isJoining}
+                      className="mt-1 px-3 py-1 bg-primary text-white text-xs font-bold rounded-full hover:bg-primary/90 transition-colors disabled:opacity-50"
+                    >
+                      {isJoining ? '加入中...' : '加入正方'}
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-medium text-muted-foreground">正方 · 贊成</span>
+                      {room.status === 'active' && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-bold whitespace-nowrap">
+                          加時 {proOvertimeLeft}/{MAX_OVERTIME_CHANCES}
+                        </span>
+                      )}
+                      {room.status === 'active' && currentTurn === 'pro' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary animate-pulse">
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                          發言中
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
-            );
-          })
-        )}
-      </div>
 
-      {/* Action Bar */}
-      <div className="shrink-0 bg-background dark:bg-[#111111] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {room.status === 'cancelled' ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 py-1">
-            <span className="text-sm font-bold text-muted-foreground">此辯論已取消</span>
-            <Link
-              href="/debate"
-              className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-full bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-foreground text-sm font-bold transition-colors"
-            >
-              返回辯論大廳
-            </Link>
-          </div>
-        ) : room.status === 'waiting' && myRole === 'spectator' ? (
-          <div className="space-y-3">
-            <p className="text-sm font-bold text-foreground text-center">選擇空缺席位加入辯論</p>
-            {showInlineInviteInput && (
-              <div className="max-w-xs mx-auto">
-                <input
-                  type="text"
-                  value={inviteCodeInput}
-                  onChange={(e) => {
-                    setInviteCodeInput(formatInviteCodeValue(e.target.value));
-                    if (joinError) setJoinError(null);
-                  }}
-                  placeholder="輸入邀請碼（ABC-DEF-GHI）"
-                  maxLength={11}
-                  aria-label="私人邀請碼"
-                  className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-gray-200 dark:border-gray-700 bg-muted text-foreground font-mono text-sm tracking-widest text-center focus:outline-none focus:border-primary"
+              {/* Timer / Status Banner */}
+              <div className="order-2 lg:order-1 lg:col-span-2 text-center min-w-[84px] lg:min-w-0 shrink-0 lg:bg-muted/40 lg:dark:bg-[#161616] lg:border lg:border-gray-200/80 lg:dark:border-gray-800 lg:rounded-2xl lg:px-4 lg:py-3">
+                {room.status === 'active' ? (
+                  <>
+                    <div className="flex flex-col items-center lg:flex-row lg:items-center lg:justify-between lg:gap-3">
+                      <div className="lg:text-left">
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                          {phaseLabel}
+                        </div>
+                        <div className="hidden lg:block text-xs font-bold text-foreground mt-0.5">
+                          {currentTurn === 'pro' ? '← 正方發言' : '反方發言 →'}
+                        </div>
+                      </div>
+                      <div
+                        className={`text-2xl sm:text-3xl lg:text-4xl font-mono font-bold tabular-nums leading-none ${
+                          timeLeft <= 30 ? 'text-error' : 'text-primary'
+                        }`}
+                      >
+                        {formattedTimeLeft}
+                      </div>
+                      <div className="lg:hidden text-[10px] font-bold text-muted-foreground mt-0.5">
+                        {currentTurn === 'pro' ? '← 正方發言' : '反方發言 →'}
+                      </div>
+                    </div>
+                    <div className="hidden lg:block w-full h-1.5 bg-muted rounded-full overflow-hidden mt-2.5">
+                      <div
+                        className={`h-full rounded-full transition-all duration-1000 linear ${timeLeft <= 30 ? 'bg-error' : 'bg-primary'}`}
+                        style={{ width: `${timerPercent}%` }}
+                      />
+                    </div>
+                  </>
+                ) : room.status === 'waiting' ? (
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-center lg:gap-2.5">
+                    <div className="text-2xl md:text-3xl font-display font-bold text-muted-foreground tracking-widest">
+                      VS
+                    </div>
+                    <div className="text-[10px] md:text-xs font-bold text-muted-foreground">
+                      等待對手加入
+                    </div>
+                  </div>
+                ) : isJudging || isPendingJudge ? (
+                  <div className="flex flex-col items-center gap-1">
+                    <span className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                    <span className="text-xs font-bold text-primary whitespace-nowrap">
+                      {isJudging ? `AI 評分中 ${Math.round(judgeProgress)}%` : 'AI 評分中'}
+                    </span>
+                  </div>
+                ) : room.status === 'judged' || Boolean(room.judge_result) ? (
+                  <div className="text-sm md:text-base font-bold text-primary whitespace-nowrap">
+                    {resolvedWinner === 'pro' ? '正方獲勝' : resolvedWinner === 'con' ? '反方獲勝' : '平手'}
+                  </div>
+                ) : room.status === 'cancelled' ? (
+                  <div className="text-sm md:text-base font-bold text-error whitespace-nowrap">
+                    已取消
+                  </div>
+                ) : (
+                  <div className="text-sm md:text-base font-bold text-muted-foreground whitespace-nowrap">
+                    辯論結束
+                  </div>
+                )}
+              </div>
+
+              {/* Con Card */}
+              <div
+                className={`order-3 flex flex-row-reverse text-right items-center gap-2 sm:gap-2.5 min-w-0 p-1.5 sm:p-2 lg:p-3 rounded-2xl transition-all border ${
+                  room.status === 'active' && currentTurn === 'con'
+                    ? 'border-primary/40 ring-2 ring-primary bg-primary/5'
+                    : 'border-transparent lg:border-gray-200/80 lg:dark:border-gray-800 lg:bg-muted/20 ring-2 ring-transparent'
+                }`}
+              >
+                <DebaterAvatar
+                  stance="con"
+                  size="sm"
+                  username={room.con_username}
+                  avatarUrl={room.con_avatar_url}
+                  avatarType={room.con_avatar_type}
+                  avatarValue={room.con_avatar_value}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-row-reverse items-center gap-1.5 min-w-0">
+                    <p className="font-bold text-sm md:text-base text-foreground truncate">
+                      {room.con_username || '等待加入'}
+                    </p>
+                    {myRole === 'con' && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold shrink-0">
+                        你
+                      </span>
+                    )}
+                  </div>
+                  {room.status === 'waiting' && !room.con_user_id && myRole === 'spectator' ? (
+                    <button
+                      onClick={() => handleJoin('con')}
+                      disabled={isJoining}
+                      className="mt-1 px-3 py-1 bg-gray-600 hover:bg-gray-700 text-white text-xs font-bold rounded-full transition-colors disabled:opacity-50"
+                    >
+                      {isJoining ? '加入中...' : '加入反方'}
+                    </button>
+                  ) : (
+                    <div className="flex flex-row-reverse items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-medium text-muted-foreground">反方 · 反對</span>
+                      {room.status === 'active' && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-bold whitespace-nowrap">
+                          加時 {conOvertimeLeft}/{MAX_OVERTIME_CHANCES}
+                        </span>
+                      )}
+                      {room.status === 'active' && currentTurn === 'con' && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary animate-pulse">
+                          發言中
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Mobile-only Thin Timer Bar */}
+            {room.status === 'active' && (
+              <div className="lg:hidden w-full h-1 bg-muted rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-1000 linear ${timeLeft <= 30 ? 'bg-error' : 'bg-primary'}`}
+                  style={{ width: `${timerPercent}%` }}
                 />
               </div>
             )}
-            <div className="flex gap-3">
-              {!room.pro_user_id && (
-                <button
-                  onClick={() => handleJoin('pro')}
-                  disabled={isJoining}
-                  className="flex-1 min-h-[44px] py-2.5 bg-primary text-white text-sm font-bold rounded-full hover:bg-primary/90 transition-colors disabled:opacity-50"
-                >
-                  {isJoining ? '加入中...' : '加入正方'}
-                </button>
-              )}
-              {!room.con_user_id && (
-                <button
-                  onClick={() => handleJoin('con')}
-                  disabled={isJoining}
-                  className="flex-1 min-h-[44px] py-2.5 bg-gray-600 hover:bg-gray-700 text-white text-sm font-bold rounded-full transition-colors disabled:opacity-50"
-                >
-                  {isJoining ? '加入中...' : '加入反方'}
-                </button>
-              )}
-            </div>
-            {joinError && <p className="text-xs font-bold text-error text-center">{joinError}</p>}
-          </div>
-        ) : room.status === 'waiting' ? (
-          <p className="text-sm font-bold text-muted-foreground text-center py-2">
-            你已就位，等待對手加入… 可分享連結或邀請碼給對手。
-          </p>
-        ) : room.status === 'active' && myRole !== 'spectator' ? (
-          <div>
-            <div className="flex justify-between items-center px-1 mb-2 text-xs font-bold text-muted-foreground">
-              <span className={isMyTurn ? 'text-primary' : ''}>
-                {isMyTurn
-                  ? `輪到你發言 · ${phaseLabel} · 最少 ${minMessageLength} 字`
-                  : `對手發言中，請稍候（${formattedTimeLeft}）`}
-              </span>
-              <span className={messageInput.trim().length >= minMessageLength ? 'text-primary' : ''}>
-                {messageInput.trim().length} 字
-              </span>
-            </div>
-            <div className="flex gap-2 md:gap-4 items-end">
-              <textarea
-                value={messageInput}
-                onChange={(e) => setMessageInput(e.target.value)}
-                placeholder={isMyTurn ? '輸入你的辯論發言...' : '等待對手發言...'}
-                className="flex-1 min-w-0 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-3.5 py-2.5 md:px-6 md:py-4 text-base sm:text-sm md:text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[44px] md:min-h-[60px] max-h-[100px] md:max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-50"
-                rows={1}
-                disabled={currentTurn !== myRole || isSending}
-              />
-              <button
-                onClick={handleSendMessage}
-                disabled={currentTurn !== myRole || isSending}
-                aria-label="送出發言"
-                className="bg-primary hover:bg-primary/90 text-white w-11 h-11 md:w-16 md:h-16 rounded-full flex items-center justify-center flex-shrink-0 transition-transform shadow-lg shadow-primary/20 active:scale-95 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
-              >
-                {isSending ? (
-                  <div className="w-5 h-5 md:w-6 md:h-6 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
-                ) : (
-                  <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
-                )}
-              </button>
-              {isMyTurn && room.phase === 'cross_exam' && (
-                <button
-                  onClick={handleEndTurn}
-                  disabled={currentTurn !== myRole || room?.phase !== 'cross_exam' || isEndingTurn}
-                  aria-label="結束回合"
-                  className="bg-background hover:bg-muted text-foreground font-bold px-3 md:px-6 min-w-[44px] h-11 md:h-16 rounded-full flex items-center justify-center gap-1 md:gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 disabled:opacity-50"
-                >
-                  {isEndingTurn ? (
-                    <><div className="w-4 h-4 md:w-5 md:h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div> <span className="hidden md:inline">處理中...</span></>
-                  ) : (
-                    <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg> <span className="hidden md:inline">結束回合</span></>
-                  )}
-                </button>
-              )}
-            </div>
-            <div className="px-1 mt-1.5 pt-1.5 md:mt-2 md:pt-2 border-t border-gray-100 dark:border-gray-800">
-              <PostingTermsNotice variant="minimal" />
-            </div>
-          </div>
-        ) : room.status === 'active' ? (
-          votePanel
-        ) : (
-          <div className="space-y-3">
-            {isJudging || isPendingJudge ? (
-              judgeError && !isJudging ? (
-                <div className="bg-error/10 border border-error/25 rounded-2xl p-4 shadow-sm space-y-3">
-                  <p className="text-sm font-bold text-error">{judgeError}</p>
-                  {isParticipant && (
-                    <button
-                      onClick={() => handleJudge()}
-                      className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-3 rounded-full text-sm transition-all shadow-sm"
-                    >
-                      重新評分
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-4 shadow-sm">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
-                      <span className="text-sm font-bold text-foreground">
-                        {isJudging ? 'AI 裁判評分中...' : '等待 AI 裁判評分結果...'}
-                      </span>
+
+            {/* Phase Stepper + Rule Hint */}
+            <div className="flex flex-col sm:flex-row lg:flex-col sm:items-center lg:items-stretch sm:justify-between gap-1.5 lg:gap-2 pt-2.5 lg:pt-3 border-t border-gray-200 dark:border-gray-800">
+              <div className="flex items-center gap-1.5 md:gap-2.5 overflow-x-auto">
+                {[
+                  { key: 'opening', num: '01', label: '申論' },
+                  { key: 'cross_exam', num: '02', label: '質詢' },
+                  { key: 'closing', num: '03', label: '結論' },
+                ].map((step, idx) => {
+                  const isCompleted = isDebateEnded || currentPhaseIdx > idx;
+                  const isActive = !isDebateEnded && room.status === 'active' && currentPhaseIdx === idx;
+                  return (
+                    <div key={step.key} className="flex items-center gap-1.5 md:gap-2.5 shrink-0">
+                      {idx > 0 && (
+                        <svg className="w-3.5 h-3.5 text-gray-300 dark:text-gray-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                        </svg>
+                      )}
+                      <div
+                        className={`flex items-center gap-1.5 px-2.5 py-1 md:px-3.5 md:py-1 rounded-full text-xs font-bold transition-colors border whitespace-nowrap ${
+                          isActive
+                            ? 'bg-primary/10 text-primary border-primary/25'
+                            : isCompleted
+                            ? 'bg-muted/60 text-foreground border-gray-200 dark:border-gray-800'
+                            : 'bg-transparent text-muted-foreground border-transparent'
+                        }`}
+                      >
+                        <span className="font-mono text-[10px] opacity-75">{step.num}</span>
+                        <span>{step.label}</span>
+                        {isCompleted && (
+                          <svg className="w-3.5 h-3.5 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                          </svg>
+                        )}
+                      </div>
                     </div>
-                    {isJudging && (
-                      <span className="text-sm font-mono font-bold text-primary">{Math.round(judgeProgress)}%</span>
-                    )}
+                  );
+                })}
+              </div>
+              <p className="text-[11px] sm:text-xs font-medium text-muted-foreground shrink-0">
+                {phaseHint}
+              </p>
+            </div>
+
+            {/* Audience Tug Bar */}
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest shrink-0">觀眾風向</span>
+              <span className="text-[10px] font-bold text-primary whitespace-nowrap shrink-0">正方 {proVotes}</span>
+              <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden flex">
+                <div className="h-full bg-primary transition-all duration-500" style={{ width: `${proPercent}%` }} />
+                <div className="h-full bg-gray-400 transition-all duration-500" style={{ width: `${100 - proPercent}%` }} />
+              </div>
+              <span className="text-[10px] font-bold text-muted-foreground whitespace-nowrap shrink-0">{conVotes} 反方</span>
+            </div>
+
+            {/* Desktop/iPad-Landscape Context Actions */}
+            {room.status === 'active' && !isParticipant && (
+              <div className="hidden lg:block pt-3 border-t border-gray-200 dark:border-gray-800">
+                {votePanel}
+              </div>
+            )}
+            {isDebateEnded && (
+              <div className="hidden lg:block pt-3 border-t border-gray-200 dark:border-gray-800 space-y-3">
+                {judgeActionBlock}
+                {!isParticipant && votePanel}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Chat Arena + Action Bar (Bottom on < lg, Right on lg+) */}
+        <section className="flex-1 min-h-0 flex flex-col gap-2.5 lg:gap-3 lg:col-span-7 xl:col-span-8">
+          {/* Chat Card */}
+          <div
+            ref={chatContainerRef}
+            className="flex-1 min-h-0 overflow-y-auto bg-background dark:bg-[#111111] rounded-2xl lg:rounded-[2rem] border border-gray-200 dark:border-gray-800 shadow-sm p-3.5 sm:p-5 lg:p-6 space-y-4 custom-scrollbar"
+          >
+            {messages.length === 0 ? (
+              <div className="h-full min-h-[200px] flex flex-col items-center justify-center text-center px-4 py-10">
+                <p className="text-sm font-bold text-foreground">尚無辯論發言紀錄</p>
+                <p className="text-xs text-muted-foreground mt-1.5 max-w-sm">
+                  {room.status === 'waiting'
+                    ? '等待正反雙方就定位後，即可開始申論交鋒。'
+                    : room.status === 'cancelled'
+                    ? '此辯論房間已取消。'
+                    : '輪到發言的一方可於下方輸入論點並送出。'}
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => {
+                if (msg.role === 'system') {
+                  return (
+                    <div key={msg.id} className="flex flex-col items-center">
+                      <div className="bg-muted border border-gray-200 dark:border-gray-800 text-muted-foreground text-[10px] tracking-widest uppercase font-bold px-4 sm:px-6 py-2 rounded-full text-center break-words max-w-full">
+                        {msg.content}
+                      </div>
+                    </div>
+                  );
+                }
+                const role = msg.role === 'pro' ? 'pro' : 'con';
+                const side = sideOf(role);
+                const username = role === 'pro' ? room.pro_username : room.con_username;
+                const label = `${role === 'pro' ? '正方' : '反方'}${username ? ` · ${username}` : ''}${role === myRole ? ' (你)' : ''}`;
+                return (
+                  <div key={msg.id} className={`flex flex-col ${side === 'right' ? 'items-end' : 'items-start'}`}>
+                    <div className={`max-w-[85%] md:max-w-[78%] xl:max-w-[70%] flex flex-col ${side === 'right' ? 'items-end' : 'items-start'}`}>
+                      <span className="text-[10px] uppercase tracking-widest font-bold text-muted-foreground mb-1.5 px-2">
+                        {label}
+                      </span>
+                      <div
+                        className={`px-4 py-3 md:px-6 md:py-4 text-sm md:text-base leading-relaxed shadow-sm break-words ${
+                          role === 'pro'
+                            ? 'bg-primary text-white'
+                            : 'bg-muted text-foreground border border-gray-200 dark:border-gray-800'
+                        } ${side === 'right' ? 'rounded-3xl rounded-tr-sm' : 'rounded-3xl rounded-tl-sm'}`}
+                      >
+                        {msg.content}
+                      </div>
+                    </div>
                   </div>
-                  {isJudging && (
-                    <>
-                      <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden mb-2">
-                        <div
-                          className="h-full bg-primary rounded-full transition-all duration-150 ease-linear"
-                          style={{ width: `${judgeProgress}%` }}
-                        ></div>
-                      </div>
-                      <div className="text-xs font-medium text-muted-foreground">
-                        {judgeProgress < 30 && "正在整理雙方申論、質詢與結論紀錄..."}
-                        {judgeProgress >= 30 && judgeProgress < 70 && "AI 裁判正進行多面向嚴謹評比..."}
-                        {judgeProgress >= 70 && judgeProgress < 95 && "計算最終得分與撰寫評審講評中..."}
-                        {judgeProgress >= 95 && "評分完成！即將顯示結果..."}
-                      </div>
-                    </>
-                  )}
-                  {!isJudging && isParticipant && (room.status === 'completed' || room.status === 'finished') && (
+                );
+              })
+            )}
+          </div>
+
+          {/* Action Bar */}
+          <div className={`shrink-0 bg-background dark:bg-[#111111] rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${showRightActionBarOnDesktop ? '' : 'lg:hidden'}`}>
+            {room.status === 'cancelled' ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+                <span className="text-sm font-bold text-muted-foreground">此辯論已取消</span>
+                <Link
+                  href="/debate"
+                  className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-full bg-muted hover:bg-gray-200 dark:hover:bg-gray-800 text-foreground text-sm font-bold transition-colors"
+                >
+                  返回辯論大廳
+                </Link>
+              </div>
+            ) : room.status === 'waiting' && myRole === 'spectator' ? (
+              <div className="space-y-3">
+                <p className="text-sm font-bold text-foreground text-center">選擇空缺席位加入辯論</p>
+                {showInlineInviteInput && (
+                  <div className="max-w-xs mx-auto">
+                    <input
+                      type="text"
+                      value={inviteCodeInput}
+                      onChange={(e) => {
+                        setInviteCodeInput(formatInviteCodeValue(e.target.value));
+                        if (joinError) setJoinError(null);
+                      }}
+                      placeholder="輸入邀請碼（ABC-DEF-GHI）"
+                      maxLength={11}
+                      aria-label="私人邀請碼"
+                      className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-gray-200 dark:border-gray-700 bg-muted text-foreground font-mono text-sm tracking-widest text-center focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                )}
+                <div className="flex gap-3">
+                  {!room.pro_user_id && (
                     <button
-                      onClick={() => handleJudge()}
-                      className="mt-3 w-full bg-primary hover:bg-primary/90 text-white font-bold py-2.5 rounded-full text-xs transition-all"
+                      onClick={() => handleJoin('pro')}
+                      disabled={isJoining}
+                      className="flex-1 min-h-[44px] py-2.5 bg-primary text-white text-sm font-bold rounded-full hover:bg-primary/90 transition-colors disabled:opacity-50"
                     >
-                      重新評分
+                      {isJoining ? '加入中...' : '加入正方'}
+                    </button>
+                  )}
+                  {!room.con_user_id && (
+                    <button
+                      onClick={() => handleJoin('con')}
+                      disabled={isJoining}
+                      className="flex-1 min-h-[44px] py-2.5 bg-gray-600 hover:bg-gray-700 text-white text-sm font-bold rounded-full transition-colors disabled:opacity-50"
+                    >
+                      {isJoining ? '加入中...' : '加入反方'}
                     </button>
                   )}
                 </div>
-              )
-            ) : room.status === 'judged' || Boolean(room.judge_result) ? (
-              <button
-                onClick={() => setIsJudgeModalOpen(true)}
-                className="w-full bg-primary hover:bg-primary/90 text-white font-bold min-h-[44px] py-3 rounded-full text-sm transition-all shadow-md flex items-center justify-center gap-2"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                查看 AI 裁判結果
-              </button>
-            ) : null}
-            {!isParticipant && votePanel}
+                {joinError && <p className="text-xs font-bold text-error text-center">{joinError}</p>}
+              </div>
+            ) : room.status === 'waiting' ? (
+              <p className="text-sm font-bold text-muted-foreground text-center py-2">
+                你已就位，等待對手加入… 可分享連結或邀請碼給對手。
+              </p>
+            ) : room.status === 'active' && myRole !== 'spectator' ? (
+              <div>
+                <div className="flex flex-wrap justify-between items-center gap-2 px-1 mb-2 text-xs font-bold text-muted-foreground">
+                  <span className={isMyTurn ? 'text-primary' : ''}>
+                    {isMyTurn
+                      ? `輪到你發言 · ${phaseLabel} · 最少 ${minMessageLength} 字`
+                      : `對手發言中，請稍候（${formattedTimeLeft}）`}
+                  </span>
+                  <div className="flex items-center gap-2.5 ml-auto">
+                    {isMyTurn && (
+                      <button
+                        type="button"
+                        onClick={handleExtendTurn}
+                        disabled={isExtendingTurn || myOvertimeLeft <= 0}
+                        title="手動延長 30 秒；若倒數歸零仍有次數也會自動加時"
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+                          myOvertimeLeft <= 0
+                            ? 'bg-muted text-muted-foreground border-gray-200 dark:border-gray-700'
+                            : timeLeft <= 30
+                            ? 'bg-error/10 hover:bg-error/20 text-error border-error/30'
+                            : 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/25'
+                        }`}
+                      >
+                        {isExtendingTurn
+                          ? '加時中...'
+                          : myOvertimeLeft > 0
+                          ? `+30秒 (剩 ${myOvertimeLeft} 次)`
+                          : '加時已用完'}
+                      </button>
+                    )}
+                    <span className={messageInput.trim().length >= minMessageLength ? 'text-primary' : ''}>
+                      {messageInput.trim().length} 字
+                    </span>
+                  </div>
+                </div>
+                <div className="flex gap-2 md:gap-4 items-end">
+                  <textarea
+                    value={messageInput}
+                    onChange={(e) => setMessageInput(e.target.value)}
+                    placeholder={isMyTurn ? '輸入你的辯論發言...' : '等待對手發言...'}
+                    className="flex-1 min-w-0 bg-muted border border-gray-200 dark:border-gray-700 rounded-2xl outline-none resize-none px-3.5 py-2.5 xl:px-5 xl:py-3.5 text-base sm:text-sm md:text-base font-medium text-foreground placeholder:text-muted-foreground min-h-[44px] xl:min-h-[52px] max-h-[100px] xl:max-h-[140px] focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-50"
+                    rows={1}
+                    disabled={currentTurn !== myRole || isSending}
+                  />
+                  <button
+                    onClick={handleSendMessage}
+                    disabled={currentTurn !== myRole || isSending}
+                    aria-label="送出發言"
+                    className="bg-primary hover:bg-primary/90 text-white w-11 h-11 xl:w-14 xl:h-14 rounded-full flex items-center justify-center flex-shrink-0 transition-transform shadow-lg shadow-primary/20 active:scale-95 disabled:opacity-50 disabled:bg-muted disabled:text-muted-foreground"
+                  >
+                    {isSending ? (
+                      <div className="w-5 h-5 xl:w-6 xl:h-6 border-2 border-current border-t-transparent rounded-full animate-spin"></div>
+                    ) : (
+                      <svg className="w-5 h-5 xl:w-6 xl:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+                    )}
+                  </button>
+                  {isMyTurn && room.phase === 'cross_exam' && (
+                    <button
+                      onClick={handleEndTurn}
+                      disabled={currentTurn !== myRole || room?.phase !== 'cross_exam' || isEndingTurn}
+                      aria-label="結束回合"
+                      className="bg-background hover:bg-muted text-foreground font-bold px-3 lg:px-5 min-w-[44px] h-11 xl:h-14 rounded-full flex items-center justify-center gap-1 md:gap-2 flex-shrink-0 text-sm transition-colors border border-gray-200 dark:border-gray-700 disabled:opacity-50"
+                    >
+                      {isEndingTurn ? (
+                        <><div className="w-4 h-4 md:w-5 md:h-5 border-2 border-current border-t-transparent rounded-full animate-spin"></div> <span className="hidden sm:inline">處理中...</span></>
+                      ) : (
+                        <><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 5l7 7-7 7M5 5l7 7-7 7" /></svg> <span className="hidden sm:inline">結束回合</span></>
+                      )}
+                    </button>
+                  )}
+                </div>
+                <div className="px-1 mt-1.5 pt-1.5 md:mt-2 md:pt-2 border-t border-gray-100 dark:border-gray-800">
+                  <PostingTermsNotice variant="minimal" />
+                </div>
+              </div>
+            ) : room.status === 'active' ? (
+              votePanel
+            ) : (
+              <div className="space-y-3">
+                {judgeActionBlock}
+                {!isParticipant && votePanel}
+              </div>
+            )}
           </div>
-        )}
+        </section>
       </div>
 
       {/* Judge Modal */}

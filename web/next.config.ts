@@ -13,7 +13,7 @@ const ContentSecurityPolicy = [
 ].join('; ');
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ['127.0.0.1', 'localhost'],
+  allowedDevOrigins: ['127.0.0.1', 'localhost', '192.168.230.11'],
   images: {
     remotePatterns: [
       {

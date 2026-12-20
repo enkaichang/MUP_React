@@ -36,6 +36,8 @@ export interface DebateRoomData {
   status: string;
   current_turn: 'pro' | 'con' | null;
   turn_end_at: string | null;
+  pro_overtime_used?: number;
+  con_overtime_used?: number;
   phase: 'opening' | 'cross_exam' | 'closing' | string | null;
   winner: string | null;
   visibility?: 'public' | 'private' | string | null;
@@ -211,8 +213,11 @@ export async function createDebateRoom(
     return { error: '建立房間失敗，請稍後再試' };
   }
 
-  revalidatePath('/debate');
-  const createdRoom = { ...(data as DebateRoomData), invite_code: (data as DebateRoomData).invite_code || inviteCode };
+  const createdRoom = {
+    ...(data as DebateRoomData),
+    id: (data as DebateRoomData)?.id || roomId,
+    invite_code: (data as DebateRoomData).invite_code || inviteCode,
+  };
   return { success: true, room: createdRoom };
 }
 
@@ -613,7 +618,10 @@ export async function getRoom(roomId: string): Promise<{
     }
   })();
 
-  const [usersRes, avatarsRes, judgmentRes, userVoteRes] = await Promise.all([
+  const needOvertimeFallback =
+    typeof room.pro_overtime_used !== 'number' || typeof room.con_overtime_used !== 'number';
+
+  const [usersRes, avatarsRes, judgmentRes, userVoteRes, overtimeMsgsRes] = await Promise.all([
     userIds.length > 0
       ? supabaseAdmin.from('users').select('user_id, username, display_name').in('user_id', userIds)
       : Promise.resolve({ data: [] as Array<{ user_id: string; username: string | null; display_name: string | null }> }),
@@ -627,7 +635,22 @@ export async function getRoom(roomId: string): Promise<{
           .eq('user_id', user.id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    needOvertimeFallback
+      ? supabaseAdmin
+          .from('debate_messages')
+          .select('role, content')
+          .eq('room_id', roomId)
+          .eq('role', 'system')
+      : Promise.resolve({ data: null }),
   ]);
+
+  if (needOvertimeFallback) {
+    const counted = countOvertimeUsedFromMessages(
+      (overtimeMsgsRes.data || []) as Array<{ role?: string | null; content?: string | null }>
+    );
+    room.pro_overtime_used = counted.pro;
+    room.con_overtime_used = counted.con;
+  }
 
   if (usersRes.data) {
     for (const u of usersRes.data) {
@@ -842,6 +865,141 @@ async function parseMessageBadges(messages: DebateMessageData[]) {
 }
 
 const TURN_GRACE_MS = 5000;
+const OVERTIME_EXTENSION_MS = 30_000;
+const MAX_OVERTIME_CHANCES = 2;
+
+function countOvertimeUsedFromMessages(
+  messages: Array<{ role?: string | null; content?: string | null }>
+): { pro: number; con: number } {
+  let pro = 0;
+  let con = 0;
+  for (const msg of messages) {
+    if (msg.role !== 'system' || typeof msg.content !== 'string') continue;
+    if (msg.content.startsWith('正方') && msg.content.includes('加時')) {
+      pro += 1;
+    } else if (msg.content.startsWith('反方') && msg.content.includes('加時')) {
+      con += 1;
+    }
+  }
+  return { pro, con };
+}
+
+async function resolveOvertimeUsage(
+  supabaseAdmin: ReturnType<typeof createAdminClient>,
+  room: DebateRoomData
+): Promise<{ proUsed: number; conUsed: number; hasColumns: boolean }> {
+  if (typeof room.pro_overtime_used === 'number' && typeof room.con_overtime_used === 'number') {
+    return {
+      proUsed: room.pro_overtime_used,
+      conUsed: room.con_overtime_used,
+      hasColumns: true,
+    };
+  }
+
+  const { data: sysMsgs } = await supabaseAdmin
+    .from('debate_messages')
+    .select('role, content')
+    .eq('room_id', room.id)
+    .eq('role', 'system');
+
+  const counted = countOvertimeUsedFromMessages(
+    (sysMsgs || []) as Array<{ role?: string | null; content?: string | null }>
+  );
+  return { proUsed: counted.pro, conUsed: counted.con, hasColumns: false };
+}
+
+async function applyOvertimeExtension(
+  supabaseAdmin: ReturnType<typeof createAdminClient>,
+  room: DebateRoomData,
+  role: 'pro' | 'con',
+  mode: 'auto' | 'manual'
+): Promise<
+  | { success: true; extended: true; remainingOvertime: number; turnEndAt: string }
+  | { exhausted: true }
+  | { error: string; conflict?: boolean }
+> {
+  if (!room.turn_end_at) {
+    return { error: '目前回合沒有設定結束時間' };
+  }
+  const turnEndMs = Date.parse(room.turn_end_at);
+  if (!Number.isFinite(turnEndMs)) {
+    return { error: '回合結束時間格式異常' };
+  }
+
+  const { proUsed, conUsed, hasColumns } = await resolveOvertimeUsage(supabaseAdmin, room);
+  const currentUsed = role === 'pro' ? proUsed : conUsed;
+  if (currentUsed >= MAX_OVERTIME_CHANCES) {
+    return { exhausted: true };
+  }
+
+  const nextUsed = currentUsed + 1;
+  const remaining = Math.max(0, MAX_OVERTIME_CHANCES - nextUsed);
+  const newTurnEndAt = new Date(Math.max(Date.now(), turnEndMs) + OVERTIME_EXTENSION_MS).toISOString();
+  const overtimeCol = role === 'pro' ? 'pro_overtime_used' : 'con_overtime_used';
+
+  const runFallbackUpdate = () =>
+    supabaseAdmin
+      .from('debate_rooms')
+      .update({ turn_end_at: newTurnEndAt })
+      .eq('id', room.id)
+      .eq('status', 'active')
+      .eq('current_turn', role)
+      .eq('turn_end_at', room.turn_end_at!)
+      .select('id')
+      .maybeSingle();
+
+  let updatedRoom: { id: string } | null = null;
+  let updateError: { code?: string | null; message?: string | null; details?: string | null } | null = null;
+
+  if (hasColumns) {
+    ({ data: updatedRoom, error: updateError } = await supabaseAdmin
+      .from('debate_rooms')
+      .update({ turn_end_at: newTurnEndAt, [overtimeCol]: nextUsed })
+      .eq('id', room.id)
+      .eq('status', 'active')
+      .eq('current_turn', role)
+      .eq('turn_end_at', room.turn_end_at)
+      .eq(overtimeCol, currentUsed)
+      .select('id')
+      .maybeSingle());
+
+    if (updateError && isMissingColumnError(updateError, overtimeCol)) {
+      ({ data: updatedRoom, error: updateError } = await runFallbackUpdate());
+    }
+  } else {
+    ({ data: updatedRoom, error: updateError } = await runFallbackUpdate());
+  }
+
+  if (updateError) {
+    console.error('applyOvertimeExtension room update error:', updateError);
+    return { error: '延長回合時間失敗，請稍後再試' };
+  }
+  if (!updatedRoom) {
+    return { error: '回合狀態已變更，請重新整理', conflict: true };
+  }
+
+  const roleLabel = role === 'pro' ? '正方' : '反方';
+  const sysContent =
+    mode === 'auto'
+      ? `${roleLabel}發言超時，自動加時 30 秒（剩餘 ${remaining} 次加時機會）。`
+      : `${roleLabel}主動使用加時 +30 秒（剩餘 ${remaining} 次加時機會）。`;
+
+  const { error: msgError } = await supabaseAdmin.from('debate_messages').insert({
+    room_id: room.id,
+    role: 'system',
+    content: sysContent,
+  });
+  if (msgError) {
+    console.error('applyOvertimeExtension system message insert error:', msgError);
+  }
+
+  return {
+    success: true,
+    extended: true,
+    remainingOvertime: remaining,
+    turnEndAt: newTurnEndAt,
+  };
+}
 
 async function advanceTurn(
   roomId: string,
@@ -1187,6 +1345,19 @@ export async function claimTurnTimeout(roomId: string) {
     return { error: '當前回合尚未超時' };
   }
 
+  const extRes = await applyOvertimeExtension(
+    supabaseAdmin,
+    room as DebateRoomData,
+    room.current_turn,
+    'auto'
+  );
+  if ('error' in extRes) {
+    return { error: extRes.error, conflict: extRes.conflict };
+  }
+  if (!('exhausted' in extRes)) {
+    return extRes;
+  }
+
   const roleLabel = room.current_turn === 'pro' ? '正方' : '反方';
   const advRes = await advanceTurn(roomId, room.current_turn, false, {
     expectedTurnEndAt: room.turn_end_at,
@@ -1197,7 +1368,59 @@ export async function claimTurnTimeout(roomId: string) {
     return { error: advRes.error };
   }
 
-  return { success: true };
+  return { success: true, extended: false };
+}
+
+// Manual Turn Overtime Extension (+30s, max 2 times per debater per match)
+export async function extendTurnTime(roomId: string) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { error: '請先登入' };
+
+  const supabaseAdmin = createAdminClient();
+  const { data: room, error: roomError } = await supabaseAdmin
+    .from('debate_rooms')
+    .select('*')
+    .eq('id', roomId)
+    .single();
+
+  if (roomError || !room) return { error: '找不到該房間' };
+  if (room.status !== 'active') {
+    return { error: '房間目前非進行中狀態' };
+  }
+  if (room.current_turn !== 'pro' && room.current_turn !== 'con') {
+    return { error: '無法判定當前回合' };
+  }
+
+  const isTurnOwner =
+    (room.current_turn === 'pro' && room.pro_user_id === user.id) ||
+    (room.current_turn === 'con' && room.con_user_id === user.id);
+  if (!isTurnOwner) {
+    return { error: '現在不是你的回合' };
+  }
+
+  if (!room.turn_end_at) {
+    return { error: '目前回合沒有設定結束時間' };
+  }
+  const turnEndMs = Date.parse(room.turn_end_at);
+  if (!Number.isFinite(turnEndMs)) {
+    return { error: '回合結束時間格式異常' };
+  }
+
+  const extRes = await applyOvertimeExtension(
+    supabaseAdmin,
+    room as DebateRoomData,
+    room.current_turn,
+    'manual'
+  );
+  if ('exhausted' in extRes) {
+    return { error: '你的 2 次加時機會已用完' };
+  }
+  if ('error' in extRes) {
+    return { error: extRes.error, conflict: extRes.conflict };
+  }
+
+  return extRes;
 }
 
 export type CastSpectatorVoteResponse =

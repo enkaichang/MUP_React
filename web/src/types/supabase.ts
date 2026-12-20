@@ -142,6 +142,8 @@ export interface DebateRoom {
   phase: 'opening' | 'cross_exam' | 'closing';
   current_turn: 'pro' | 'con' | null;
   turn_end_at: string | null;
+  pro_overtime_used?: number;
+  con_overtime_used?: number;
   winner: 'pro' | 'con' | 'tie' | null;
   // Optional compatibility / server-derived fields
   title?: string;

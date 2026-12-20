@@ -216,6 +216,11 @@ export default function DebateSpectatePage() {
                               <Radio className="w-3 h-3 animate-pulse" />
                               進行中
                             </span>
+                            {(room.phase === 'opening' || room.phase === 'cross_exam' || room.phase === 'closing') && (
+                              <span className="text-xs font-bold text-muted-foreground bg-muted border border-gray-200 dark:border-gray-800 px-2.5 py-1 rounded-full shrink-0">
+                                {room.phase === 'opening' ? '申論' : room.phase === 'cross_exam' ? '質詢' : '結論'}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-2.5 md:gap-3 text-sm min-w-0 max-w-full">
                             <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
